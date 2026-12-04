@@ -18,7 +18,7 @@ import { holdings, suggest } from '../rebalance.js';
 import { esc, money, moneyParts, price, pct, signed, units, ago, sym, plural } from '../format.js';
 import { $, $$ } from './dom.js';
 import { marketStrip, extLine, extPanel, todayNote } from './markets-ui.js';
-import { dayWord } from '../markets.js';
+import { dayWord, marketStatus, extRows } from '../markets.js';
 import { fxSplit, fxSummary } from '../fxeffect.js';
 import { viewWatch } from './watch-ui.js';
 import { journalLine, journalSection } from './modal-journal.js';
@@ -32,8 +32,6 @@ export const ui = { tab: 'painel', chartDays: 90, expanded: new Set(), allocDim:
 export function renderAll() {
   const a = agg();
   renderHero(a);
-  renderMarkets();
-  renderTiles(a);
   renderCounts();
   renderView(a);
   renderStatus();
@@ -58,36 +56,44 @@ function renderHero(a) {
   $('#rleg').innerHTML = segs.map(([n, v, c]) => `<div><i style="background:${c}"></i>${n} <b>${((v / tot) * 100).toFixed(0)}%</b></div>`).join('');
 }
 
-export function renderMarkets() {
-  for (const [id, html] of [['#mkts', marketStrip([...state.positions, ...state.watchlist])], ['#extp', extPanel()]]) {
-    const el = $(id);
-    el.innerHTML = html;
-    el.hidden = !html;
-  }
+/** Bolinha no separador Mercados enquanto os EUA estão no pré/pós-mercado. */
+function marketsDot() {
+  const ph = marketStatus('us').phase;
+  $('#mDot').hidden = !((ph === 'pre' || ph === 'post') && extRows().length);
 }
 
-function renderTiles(a) {
-  const d = disp();
-  const tiles = [
-    ['Investido (aberto)', money(a.inv, d), plural(state.positions.length, 'posição', 'posições'), ''],
-    ['Valor atual', money(a.val, d), signed(a.unreal, money(a.unreal, d)), upDown(a.unreal)],
-    ['Realizado (sempre)', money(a.realized, d), plural(a.closedN, 'fechada', 'fechadas'), a.closedN ? upDown(a.realized) : ''],
-    ['Fundo / Cash', money(a.cashV, d), state.cash.length ? `${plural(state.cash.length, 'conta', 'contas')} ›` : 'adicionar ›', '', 'cash'],
-  ];
-  $('#tiles').innerHTML = tiles.map(([k, v, s, c, action]) => action
-    ? `<button type="button" class="tile tile-btn" data-action="${action}"><div class="k">${k}</div><div class="v">${v}</div><div class="s ${c}">${s}</div></button>`
-    : `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="s ${c}">${s}</div></div>`).join('');
+/** A cada minuto: a bolinha e, se estiver aberto, o separador Mercados (horários e pré/pós-mercado). */
+export function renderMarkets() {
+  marketsDot();
+  if (ui.tab === 'mercados') renderView();
+}
+
+/** Resumo em números no topo de um separador: [rótulo, valor, linha de baixo, classe, ação]. */
+function kpis(items) {
+  return `<div class="kpis">${items.map(([k, v, sub, cls = '', action]) => {
+    const inner = `<div class="k">${k}</div><div class="v">${v}</div><div class="s ${cls}">${sub}</div>`;
+    return action ? `<button type="button" class="kpi kpi-btn" data-action="${action}">${inner}</button>` : `<div class="kpi">${inner}</div>`;
+  }).join('')}</div>`;
 }
 
 function renderCounts() {
   $('#cOpen').textContent = state.positions.length || '';
-  $('#cWatch').textContent = state.watchlist.length || '';
   $('#cClosed').textContent = state.closed.length || '';
+  marketsDot();
 }
 
 export function renderView(a = agg()) {
+  $('#home').hidden = ui.tab !== 'painel';
   const v = $('#view');
-  v.innerHTML = ui.tab === 'posicoes' ? viewPositions() : ui.tab === 'seguir' ? viewWatch() : ui.tab === 'historico' ? viewHistory() : viewDashboard(a);
+  v.innerHTML = ui.tab === 'posicoes' ? viewPositions(a) : ui.tab === 'mercados' ? viewMarkets()
+    : ui.tab === 'historico' ? viewHistory(a) : viewDashboard(a);
+}
+
+/** Mercados: estado das bolsas, pré/pós-mercado da carteira e a lista "A seguir". */
+function viewMarkets() {
+  const strip = marketStrip([...state.positions, ...state.watchlist]), ext = extPanel();
+  return `${strip ? `<div class="sh"><h3>Bolsas</h3><div class="sh-r"><button class="btn ghost" data-action="markets">🕒 Horários</button></div></div>
+    <div class="mkts">${strip}</div>` : ''}${ext}${viewWatch()}`;
 }
 
 export function renderStatus() {
@@ -184,11 +190,16 @@ function positionCard(p) {
   </article>`;
 }
 
-function viewPositions() {
+function viewPositions(a = agg()) {
   if (!state.positions.length) {
     return empty('Ainda sem posições', 'Regista a tua primeira entrada. A app calcula as unidades, o lucro ao vivo e a percentagem — tudo por ti.', 'Adicionar posição', 'add', IMPORT_ALT);
   }
-  return `${plansBanner()}<div class="sh"><h3>Posições abertas</h3><div class="sh-r"><button class="btn ghost" data-action="import" title="Importar extrato da corretora">📄 Extrato</button><button class="btn ghost" data-action="cash">💶 Fundo / Cash</button></div></div>
+  const d = disp();
+  return `${kpis([
+    ['Investido', money(a.inv, d), plural(state.positions.length, 'posição', 'posições')],
+    ['Valor atual', money(a.val, d), signed(a.unreal, money(a.unreal, d)), upDown(a.unreal)],
+    ['Fundo / Cash', money(a.cashV, d), state.cash.length ? `${plural(state.cash.length, 'conta', 'contas')} ›` : 'adicionar ›', '', 'cash'],
+  ])}${plansBanner()}<div class="sh"><h3>Posições abertas</h3><div class="sh-r"><button class="btn ghost" data-action="import" title="Importar extrato da corretora">📄 Extrato</button></div></div>
     <div class="plist">${state.positions.map(positionCard).join('')}</div>`;
 }
 
@@ -446,12 +457,17 @@ function backupBanner() {
   </div>`;
 }
 
-function viewHistory() {
+function viewHistory(a = agg()) {
   const sales = state.closed.length, divs = state.dividends.length;
   if (!sales && !divs) {
     return empty('Sem histórico ainda', 'Quando venderes (no todo ou em parte) ou receberes dividendos, aparecem aqui — o teu registo completo para o IRS.', 'Ver posições', 'go-positions');
   }
-  return `${sales ? journalSection(ui.journalPeriod) + salesSection() : ''}${dividendSection(!sales)}`;
+  const d = disp(), ds = dividendStats(d);
+  const top = kpis([
+    sales && ['Realizado (sempre)', money(a.realized, d), plural(a.closedN, 'venda', 'vendas'), upDown(a.realized)],
+    divs && ['Dividendos', money(ds.total, d), `${money(ds.last12, d)} nos últimos 12 meses`],
+  ].filter(Boolean));
+  return `${top}${sales ? journalSection(ui.journalPeriod) + salesSection() : ''}${dividendSection(!sales)}`;
 }
 
 const dest = id => { const l = saleCashLabel(id); return l ? ` · → ${esc(l)}` : ''; };

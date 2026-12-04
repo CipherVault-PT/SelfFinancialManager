@@ -36,27 +36,23 @@
     <button type="button" class="btn pwa-btn" id="btnInstall" title="Instalar como app" hidden>📲 <span class="pwa-lbl">Instalar app</span></button>
     <button type="button" class="btn icon ghost" data-action="settings" title="Definições" aria-label="Definições">⚙</button>
   </div>
-</div></header>
+</div>
+<div class="wrap"><nav class="tabs" role="tablist" aria-label="Menu">
+  <button type="button" role="tab" data-tab="painel" class="on" aria-selected="true">Painel</button>
+  <button type="button" role="tab" data-tab="posicoes" aria-selected="false">Posições<span class="count" id="cOpen"></span></button>
+  <button type="button" role="tab" data-tab="mercados" aria-selected="false">Mercados<span class="tab-dot" id="mDot" hidden title="Pré/pós-mercado dos EUA a decorrer"></span></button>
+  <button type="button" role="tab" data-tab="historico" aria-selected="false">Histórico<span class="count" id="cClosed"></span></button>
+</nav></div>
+</header>
 
 <main class="wrap">
-  <section class="hero">
+  <section class="hero" id="home">
     <div class="eyebrow">Património total</div>
     <div class="nw" id="nw"><span class="cur">€</span>0<span class="dec">,00</span></div>
     <div class="hero-sub" id="heroSub"></div>
     <div class="ribbon" id="ribbon"></div>
     <div class="rleg" id="rleg"></div>
   </section>
-
-  <section class="mkts" id="mkts" aria-label="Estado das bolsas" hidden></section>
-  <section id="extp" hidden></section>
-  <section class="tiles" id="tiles"></section>
-
-  <nav class="tabs" role="tablist">
-    <button type="button" role="tab" data-tab="painel" class="on" aria-selected="true">Painel</button>
-    <button type="button" role="tab" data-tab="posicoes" aria-selected="false">Posições<span class="count" id="cOpen"></span></button>
-    <button type="button" role="tab" data-tab="seguir" aria-selected="false">A seguir<span class="count" id="cWatch"></span></button>
-    <button type="button" role="tab" data-tab="historico" aria-selected="false">Histórico<span class="count" id="cClosed"></span></button>
-  </nav>
 
   <section id="view"></section>
 </main>
