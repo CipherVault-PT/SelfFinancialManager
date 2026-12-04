@@ -4,7 +4,7 @@ import { resolveStock } from './stocks.js';
 export const defaultSettings = () => ({
   displayCurrency: 'EUR', fxManual: null, apiKey: '', refreshMin: 5, fxFeePct: 0.5,
   proxyUrl: '', bgStyle: 'aurora', accent: 'gold',
-  createdAt: null, lastBackup: null, backupSnoozeUntil: 0, cashDest: {},
+  createdAt: null, lastBackup: null, backupSnoozeUntil: 0, cashDest: {}, cashSrc: {},
   goal: null, targets: {},
 });
 

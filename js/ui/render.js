@@ -162,6 +162,7 @@ function cfdCard(p) {
       ${chart ? `<button class="btn xic" data-action="chart" data-id="${id}" title="Gráfico" aria-label="Gráfico da cotação">📈</button>` : ''}
       <button class="btn xic ${p.journal ? 'on' : ''}" data-action="journal" data-id="${id}" title="Diário: tese, alvo e stop" aria-label="Diário da posição">📓</button>
       <button class="btn xic ${hasAlert ? 'on' : ''}" data-action="alert" data-id="${id}" title="Alerta de preço" aria-label="Alertas de preço">🔔</button>
+      <button class="btn xic" data-action="cfd-edit" data-id="${id}" title="Editar (swap, spread, valores)" aria-label="Editar CFD">✏️</button>
       <button class="btn xic" data-action="delete" data-id="${id}" title="Apagar (corrigir erro)" aria-label="Apagar posição">🗑</button>
       </div>
     </div>

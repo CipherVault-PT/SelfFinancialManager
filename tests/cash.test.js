@@ -144,3 +144,16 @@ test('dados guardados: tipos de movimento e ligações sobrevivem; tipos desconh
   assert.deepEqual(c.entries.map(e => [e.kind, e.ref ?? null]), [['sale', 'sale:x'], ['buy', 'pos:y'], ['deposit', null], ['transfer', 'tr:1']]);
   assert.deepEqual(state.settings.cashDest, {});
 });
+
+test('compra: lembra de que saldo saiu o dinheiro na última compra dessa corretora', () => {
+  reset();
+  state.cash = [fund('sx', 'XTB', 2000), fund('em', 'Revolut', 500)];
+  assert.equal(buySources('XTB', 'EUR').pick, 'new', 'sem escolha anterior não mexe nos fundos');
+  assert.equal(debitBuy('cash:sx', { amount: 800, currency: 'EUR', platform: 'XTB', date: '2026-12-04', posId: 'f1' }), 800);
+  assert.equal(buySources('XTB', 'EUR').pick, 'cash:sx');
+  assert.equal(buySources('Revolut', 'EUR').pick, 'new', 'só na mesma corretora');
+  debitBuy('new', { amount: 10, currency: 'EUR', platform: 'XTB', date: '2026-12-04', posId: 'f2' });
+  assert.equal(buySources('XTB', 'EUR').pick, 'new');
+  state.settings.cashSrc = { XTB: 'cash:apagado' };
+  assert.equal(buySources('XTB', 'EUR').pick, 'new', 'conta que já não existe');
+});

@@ -68,3 +68,16 @@ test('CFD no património (margem + lucro), na cripto da distribuição e fora do
   const sale = { ...cfd(), id: 's1', exitPrice: 1100, exitCur: 'USD', proceeds: 800 + 150, closedAt: '2026-12-04' };
   close(closedM(sale, 'EUR').pl, 150);
 });
+
+test('CFD com spread: avaliado pelo preço a que a corretora fecha (venda numa compra, compra numa venda)', () => {
+  reset();
+  state.cache.prices['zz-coin'] = { usd: 1100, usd_24h_change: 0, ts: Date.now() };
+  const buy = cfd({ spread: 6, swapPct: 0 });
+  close(priceInfo(buy).price, 1097);
+  close(cfdMetrics(buy, 'EUR').plPos, (2 * 97) / 1.25);
+  const sell = cfd({ side: 'sell', spread: 6, swapPct: 0 });
+  close(priceInfo(sell).price, 1103);
+  close(cfdMetrics(sell, 'EUR').plPos, (-2 * 103) / 1.25);
+  const manual = cfd({ spread: 6, swapPct: 0, coingeckoId: 'sem-cotacao', manualPrice: 1050 });
+  close(priceInfo(manual).price, 1050); // o preço escrito à mão já é o da corretora
+});
