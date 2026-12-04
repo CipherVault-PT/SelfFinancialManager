@@ -149,7 +149,7 @@ export function fetchStockQuotes(opts) {
 }
 
 async function run({ force = false } = {}) {
-  const syms = [...new Set([...state.positions, ...state.watchlist].filter(p => p.kind === 'stock' && p.quoteSymbol).map(p => p.quoteSymbol))];
+  const syms = [...new Set([...state.positions, ...state.watchlist].filter(p => (p.kind === 'stock' || p.kind === 'cfd') && p.quoteSymbol).map(p => p.quoteSymbol))];
   if (!syms.length) return { ok: 0, fail: 0, total: 0 };
   const miss = state.cache.stockMiss;
   const now = Date.now();

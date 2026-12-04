@@ -1,7 +1,7 @@
 import { PLATFORMS, CURRENCIES } from '../config.js';
 import { state, commit, uid } from '../store.js';
 import { conv } from '../fx.js';
-import { metrics, avgDisp, feeFor, quoteCurOf, qty, pCost, sellFIFO, mergeLots } from '../calc.js';
+import { metrics, avgDisp, feeFor, quoteCurOf, qty, pCost, sellFIFO, mergeLots, cfdOpen } from '../calc.js';
 import { dropAlertsFor } from '../alerts.js';
 import { quoteFor } from '../quotes/stocks.js';
 import { refresh } from '../quotes/index.js';
@@ -15,6 +15,7 @@ import { dayMoveAt, dayWord } from '../markets.js';
 import { journalLine } from './modal-journal.js';
 import { lotForm } from './lot-form.js';
 import { cashPicker } from './cash-pick.js';
+import { modalCfd, modalCfdClose } from './modal-cfd.js';
 import { ui } from './render.js';
 
 const header = title => `<div class="mh"><h3>${title}</h3><button type="button" class="x" data-action="modal-close" aria-label="Fechar">✕</button></div>`;
@@ -42,7 +43,7 @@ export function modalAdd(preset = null) {
 
   openModal(`${header('Nova posição')}
     <div class="field"><label>Tipo de ativo</label><div class="mseg" id="dKind">
-      <button type="button" data-k="crypto" class="${draft.kind === 'crypto' ? 'on' : ''}">Cripto</button><button type="button" data-k="stock" class="${draft.kind === 'stock' ? 'on' : ''}">Ação / ETF</button></div></div>
+      <button type="button" data-k="crypto" class="${draft.kind === 'crypto' ? 'on' : ''}">Cripto</button><button type="button" data-k="stock" class="${draft.kind === 'stock' ? 'on' : ''}">Ação / ETF</button><button type="button" data-k="cfd">CFD</button></div></div>
     <div id="assetArea"></div>
     <div class="field"><label for="dPlat">Plataforma</label><select class="inp" id="dPlat">${platformOptions('Revolut')}</select></div>
     <div class="field"><label>Moeda da conta <span class="sublbl">o dinheiro que usaste</span></label><div id="curArea"></div></div>
@@ -173,6 +174,7 @@ export function modalAdd(preset = null) {
   }
 
   segmented($('#dKind'), 'k', k => {
+    if (k === 'cfd') { modalCfd(); return; }
     draft.kind = k; draft.coin = null; draft.stock = null; draft.manual = false; draft.quote = null; draft.quoteToken++;
     renderAsset(); renderCur(); form.render(); updatePreview();
   });
@@ -284,6 +286,7 @@ const FULL_EPS = 1e-9;
 export function modalClose(id) {
   const p = findPos(id);
   if (!p) return;
+  if (p.kind === 'cfd') { modalCfdClose(id); return; }
   const m = metrics(p), exCur = m.nativeCur, cross = exCur !== p.currency;
   const csym = sym(p.currency), fee = feeFor(p.platform);
   const unit = p.kind === 'crypto' ? 'unidades' : 'ações';
@@ -408,8 +411,8 @@ export function modalStockPrice(id) {
   if (!p) return;
   openModal(`${header('Preço atual')}
     <p class="mlead">Atualiza a cotação de <b>${esc(p.name)}</b> a partir da tua app de investimento${p.quoteSymbol ? ` (não consegui obter a cotação de <span class="mono">${esc(p.quoteSymbol)}</span>)` : ''}.</p>
-    <div class="field"><label for="sPrice">Cotação atual (${esc(sym(p.currency))})</label>
-      <input class="inp mono" id="sPrice" inputmode="decimal" autocomplete="off" value="${inputNum(p.manualPrice > 0 ? p.manualPrice : pCost(p) / (qty(p) || 1))}" data-autofocus></div>
+    <div class="field"><label for="sPrice">Cotação atual (${esc(sym(p.kind === 'cfd' ? p.quoteCur || 'USD' : p.currency))})</label>
+      <input class="inp mono" id="sPrice" inputmode="decimal" autocomplete="off" value="${inputNum(p.manualPrice > 0 ? p.manualPrice : p.kind === 'cfd' ? cfdOpen(p) : pCost(p) / (qty(p) || 1))}" data-autofocus></div>
     <button type="button" class="btn pri wide" id="sDo">Guardar cotação</button>`);
   $('#sDo').onclick = () => {
     const v = num($('#sPrice').value);

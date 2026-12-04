@@ -127,6 +127,47 @@ function liveTag(p, m) {
   return `<span class="manualtag">${p.kind === 'stock' ? 'manual' : 'sem cotação'}</span>`;
 }
 
+/** Cartão de um CFD: lucro (em % da margem, como na corretora), direção, alavancagem, margem, exposição e swap. */
+function cfdCard(p) {
+  const m = metrics(p), c = m.cfd, id = esc(p.id), cur = p.currency;
+  const st = m.plPos > 0 ? 'g' : m.plPos < 0 ? 'l' : 'n';
+  const icon = p.thumb ? `<img src="${esc(p.thumb)}" alt="" loading="lazy">` : esc((p.symbol || p.name).slice(0, 3).toUpperCase());
+  const hasAlert = alertsFor(p.id).some(a => a.active);
+  const chart = p.coingeckoId || p.quoteSymbol;
+  return `<article class="pos ${st} cfd">
+    <div class="pos-top">
+      <div class="tkn">${icon}</div>
+      <div style="min-width:0">
+        <div class="nm">${esc(p.name)} <span class="chip cfdchip">CFD</span> <span class="chip ${platClass(p.platform)}">${esc(p.platform)}</span></div>
+        <div class="sub"><b class="${c.side === 'buy' ? 'up' : 'down'}">${c.side === 'buy' ? 'Compra' : 'Venda'}</b> · ${units(m.u)} ${esc(p.symbol || '')}${c.leverage ? ` · alavancagem 1:${c.leverage}` : ''} ${liveTag(p, m)}</div>
+      </div>
+      <div class="pos-r">
+        <div class="pl ${upDown(m.plPos)}">${signed(m.plPos, money(m.plPos, cur))}</div>
+        <div class="plp ${upDown(m.plPos)}">${pct(m.plp)} <small class="muted">da margem</small></div>
+        ${m.dayPct != null ? `<div class="day ${upDown(m.dayPct)}">${dayWord(m.dayAt)} ${pct(m.dayPct)}</div>` : ''}
+      </div>
+    </div>
+    <div class="pos-grid">
+      <div class="pg"><span class="gk">Abertura</span><span class="gv">${price(c.open, m.nativeCur)}</span></div>
+      <div class="pg"><span class="gk">Margem</span><span class="gv">${money(m.cost, cur)}</span></div>
+      <div class="pg"><span class="gk">Cotação ${esc(m.nativeCur)}</span><span class="gv">${price(m.nativePrice, m.nativeCur)}</span></div>
+    </div>
+    <div class="divline">Exposição <b>${money(c.exposure, cur)}</b>${c.swapDaily > 0 ? ` · swap ${c.estimated ? '≈ ' : ''}<b class="down">−${money(c.swapDaily, cur)}/dia</b>${c.swap > 0 ? ` (${c.estimated ? 'até agora ≈' : 'pago'} −${money(c.swap, cur)})` : ''}` : ''}</div>
+    <div class="pos-act">
+      <div class="acts-main">
+        ${!m.live ? `<button class="btn ghost" data-action="price" data-id="${id}">Preço atual</button>` : ''}
+        <button class="btn" data-action="close" data-id="${id}">Fechar posição</button>
+      </div>
+      <div class="acts-ic">
+      ${chart ? `<button class="btn xic" data-action="chart" data-id="${id}" title="Gráfico" aria-label="Gráfico da cotação">📈</button>` : ''}
+      <button class="btn xic ${p.journal ? 'on' : ''}" data-action="journal" data-id="${id}" title="Diário: tese, alvo e stop" aria-label="Diário da posição">📓</button>
+      <button class="btn xic ${hasAlert ? 'on' : ''}" data-action="alert" data-id="${id}" title="Alerta de preço" aria-label="Alertas de preço">🔔</button>
+      <button class="btn xic" data-action="delete" data-id="${id}" title="Apagar (corrigir erro)" aria-label="Apagar posição">🗑</button>
+      </div>
+    </div>
+  </article>`;
+}
+
 function positionCard(p) {
   const m = metrics(p);
   const st = m.plPos > 0 ? 'g' : m.plPos < 0 ? 'l' : 'n';
@@ -200,7 +241,7 @@ function viewPositions(a = agg()) {
     ['Valor atual', money(a.val, d), signed(a.unreal, money(a.unreal, d)), upDown(a.unreal)],
     ['Fundo / Cash', money(a.cashV, d), state.cash.length ? `${plural(state.cash.length, 'conta', 'contas')} ›` : 'adicionar ›', '', 'cash'],
   ])}${plansBanner()}<div class="sh"><h3>Posições abertas</h3><div class="sh-r"><button class="btn ghost" data-action="import" title="Importar extrato da corretora">📄 Extrato</button></div></div>
-    <div class="plist">${state.positions.map(positionCard).join('')}</div>`;
+    <div class="plist">${state.positions.map(p => (p.kind === 'cfd' ? cfdCard(p) : positionCard(p))).join('')}</div>`;
 }
 
 const CHART_RANGES = [[30, '1M'], [90, '3M'], [365, '1A'], [0, 'Tudo']];

@@ -1,5 +1,5 @@
 // Service worker: rede primeiro (para receber sempre a versão nova) e cache como reserva offline.
-const CACHE = 'aurora-v34';
+const CACHE = 'aurora-v35';
 const SHELL = [
   './',
   './index.html',
@@ -63,6 +63,7 @@ const SHELL = [
   './js/ui/modal-classify.js',
   './js/ui/modal-dividend.js',
   './js/ui/modal-import.js',
+  './js/ui/modal-cfd.js',
   './js/ui/modal-chart.js',
   './js/ui/modal-journal.js',
   './js/ui/modal-backup.js',
