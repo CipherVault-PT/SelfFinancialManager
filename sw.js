@@ -1,5 +1,5 @@
 // Service worker: rede primeiro (para receber sempre a versão nova) e cache como reserva offline.
-const CACHE = 'aurora-v32';
+const CACHE = 'aurora-v33';
 const SHELL = [
   './',
   './index.html',
@@ -27,6 +27,7 @@ const SHELL = [
   './js/import/csv.js',
   './js/inflation.js',
   './js/fxeffect.js',
+  './js/indicators.js',
   './js/journal.js',
   './js/markets.js',
   './js/import/xlsx.js',
