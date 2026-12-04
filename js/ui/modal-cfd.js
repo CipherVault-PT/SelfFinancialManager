@@ -12,13 +12,14 @@ import { coinSearch, stockSearch } from './asset-search.js';
 const header = title => `<div class="mh"><h3>${title}</h3><button type="button" class="x" data-action="modal-close" aria-label="Fechar">✕</button></div>`;
 const platformOptions = sel => [...PLATFORMS, 'Outra'].map(p => `<option${p === sel ? ' selected' : ''}>${esc(p)}</option>`).join('');
 const LEVERAGE = [1, 2, 5, 10, 20, 30];
+const pctTxt = v => `${v.toLocaleString('pt-PT', { maximumFractionDigits: v < 0.1 ? 4 : 2 })}%`;
 const ACCOUNT = 'EUR';
 
 /** Novo CFD: ativo (cripto ou ação/índice), direção, volume, preço de abertura, alavancagem, margem e swap diário. */
 export function modalCfd() {
-  const d = { under: 'crypto', coin: null, stock: null, side: 'buy', qc: 'USD', marginTouched: false, token: 0 };
+  const d = { under: 'crypto', coin: null, stock: null, side: 'buy', qc: 'USD', marginTouched: false, token: 0, swapUnit: 'eur' };
   openModal(`${header('Novo CFD')}
-    <p class="mlead">Contrato por diferença: ganhas ou perdes a variação do preço × o volume. A corretora empresta parte do valor (alavancagem) e cobra um swap por cada noite aberta. Não és dono do ativo.</p>
+    <p class="mlead">Contrato por diferença: ganhas ou perdes a variação do preço × o volume. A corretora empresta parte do valor (alavancagem) e cobra um swap por cada noite aberta. Não és dono do ativo. <small>Na XTB podes importar o extrato em vez de preencher.</small></p>
     <div class="field"><label>Ativo</label><div class="mseg" id="cUnder"><button type="button" data-u="crypto" class="on">Cripto</button><button type="button" data-u="stock">Ação / índice</button></div></div>
     <div id="cAsset"></div>
     <div class="field"><label>Direção</label><div class="mseg" id="cSide"><button type="button" data-s="buy" class="on">▲ Compra</button><button type="button" data-s="sell">▼ Venda</button></div></div>
@@ -30,7 +31,9 @@ export function modalCfd() {
       <div class="field"><label for="cLev">Alavancagem</label><select class="inp" id="cLev">${LEVERAGE.map(l => `<option value="${l}"${l === 2 ? ' selected' : ''}>1:${l}</option>`).join('')}</select></div>
       <div class="field"><label for="cMargin">Margem <span class="sublbl">${sym(ACCOUNT)} · a da corretora</span></label><input class="inp mono" id="cMargin" inputmode="decimal" autocomplete="off"></div>
     </div>
-    <div class="field"><label for="cSwap">Swap diário <span class="sublbl">% · opcional, da corretora</span></label><input class="inp mono" id="cSwap" inputmode="decimal" autocomplete="off" placeholder="ex: 0,05"></div>
+    <div class="field"><label for="cSwap">Swap por noite <span class="sublbl">opcional · o que a corretora cobra</span></label>
+      <div class="inunit"><input class="inp mono" id="cSwap" inputmode="decimal" autocomplete="off" placeholder="ex: 3,40">
+        <div class="mseg" id="cSwapU"><button type="button" data-w="eur" class="on">${sym(ACCOUNT)}</button><button type="button" data-w="pct">%</button></div></div></div>
     <div class="row2">
       <div class="field"><label for="cPlat">Plataforma</label><select class="inp" id="cPlat">${platformOptions('XTB')}</select></div>
       <div class="field"><label for="cDate">Data de abertura</label><input class="inp" id="cDate" type="date" max="${todayISO()}" value="${todayISO()}"></div>
@@ -39,6 +42,13 @@ export function modalCfd() {
     <button type="button" class="btn pri wide" id="cSave">Adicionar CFD</button>`);
 
   const read = () => ({ vol: num($('#cVol').value), px: num($('#cPrice').value), lev: +$('#cLev').value || 1, margin: num($('#cMargin').value), swap: num($('#cSwap').value) });
+  // o swap guarda-se em % do valor do contrato por noite (acompanha o preço); em € converte-se pela exposição na abertura
+  const swapPct = v => {
+    if (!(v.swap > 0)) return 0;
+    if (d.swapUnit === 'pct') return v.swap;
+    const exposure = conv(v.vol * v.px, d.qc, ACCOUNT);
+    return exposure > 0 ? (v.swap / exposure) * 100 : 0;
+  };
   const autoMargin = () => {
     const v = read();
     if (d.marginTouched || !(v.vol > 0) || !(v.px > 0)) return;
@@ -47,11 +57,12 @@ export function modalCfd() {
   const preview = () => {
     const v = read(), pv = $('#cPrev');
     if (!(v.vol > 0) || !(v.px > 0)) { pv.hidden = true; return; }
-    const exposure = conv(v.vol * v.px, d.qc, ACCOUNT), onePct = exposure / 100;
+    const exposure = conv(v.vol * v.px, d.qc, ACCOUNT), onePct = exposure / 100, pct = swapPct(v);
     pv.hidden = false;
     pv.innerHTML = `<div class="pr"><span>Exposição</span><b>${money(exposure, ACCOUNT)}</b></div>
       <div class="pr"><span>Cada 1% de variação</span><b>${signed(onePct, money(onePct, ACCOUNT))}</b></div>
-      ${v.swap > 0 ? `<div class="pr"><span>Swap por noite</span><b class="down">−${money(exposure * v.swap / 100, ACCOUNT)}</b></div>` : ''}`;
+      ${pct > 0 ? `<div class="pr"><span>Swap por noite</span><b class="down">−${money(exposure * pct / 100, ACCOUNT)} <small class="muted">(${pctTxt(pct)} do contrato)</small></b></div>` : ''}
+      ${pct > 0.5 ? `<div class="pr warn">⚠ ${pctTxt(pct)} por noite é demasiado (seriam ${money(exposure * pct / 100 * 30, ACCOUNT)} num mês). ${d.swapUnit === 'pct' ? `Se ${esc($('#cSwap').value)} é o valor em ${sym(ACCOUNT)}, escolhe ${sym(ACCOUNT)}.` : 'Confirma o valor na corretora.'}</div>` : ''}`;
   };
   const changed = () => { autoMargin(); preview(); };
 
@@ -94,6 +105,7 @@ export function modalCfd() {
 
   segmented($('#cUnder'), 'u', u => { d.under = u; d.coin = d.stock = null; renderAsset(); });
   segmented($('#cSide'), 's', s => { d.side = s; });
+  segmented($('#cSwapU'), 'w', w => { d.swapUnit = w; preview(); });
   for (const id of ['cVol', 'cPrice', 'cSwap']) $(`#${id}`).oninput = changed;
   $('#cLev').onchange = changed;
   $('#cMargin').oninput = () => { d.marginTouched = $('#cMargin').value.trim() !== ''; preview(); };
@@ -105,12 +117,13 @@ export function modalCfd() {
     if (!(v.vol > 0)) return toast('Mete o volume', true);
     if (!(v.px > 0)) return toast('Mete o preço de abertura', true);
     if (!(v.margin > 0)) return toast('Mete a margem', true);
+    if (swapPct(v) > 0.5 && !d.swapOk) { d.swapOk = true; return toast('Swap muito alto — confirma o valor (toca outra vez para guardar assim)', true); }
     const asset = d.coin
       ? { name: d.coin.name, symbol: d.coin.symbol.toUpperCase(), coingeckoId: d.coin.id, ...(d.coin.thumb ? { thumb: d.coin.thumb } : {}) }
       : { name: d.stock.n, symbol: d.stock.t, quoteSymbol: d.stock.y };
     const p = {
       id: uid(), kind: 'cfd', platform: $('#cPlat').value, currency: ACCOUNT, ...asset, quoteCur: d.qc,
-      side: d.side, leverage: v.lev, ...(v.swap > 0 ? { swapPct: v.swap } : {}),
+      side: d.side, leverage: v.lev, ...(swapPct(v) > 0 ? { swapPct: Math.round(swapPct(v) * 1e5) / 1e5 } : {}),
       lots: [{ shares: v.vol, cost: v.margin, priceQ: v.px, priceCur: d.qc, date }], openedAt: date,
     };
     state.positions.push(p);
