@@ -261,6 +261,10 @@ select.inp{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns
 .mseg button{flex:1;padding:11px;border-radius:10px;border:1px solid var(--line-2);background:var(--bg-2);
   color:var(--muted);font-family:var(--body);font-size:14px;font-weight:500;cursor:pointer;transition:.15s}
 .mseg button.on{background:var(--brass-dim);border-color:var(--brass);color:var(--brass-2)}
+.inunit{display:flex;gap:8px;align-items:stretch}
+.inunit .inp{flex:1;min-width:0}
+.inunit .mseg button{flex:0 0 auto;min-width:46px;padding:11px 12px}
+.preview .pr.warn{color:var(--brass-2);font-size:12.5px;line-height:1.4;display:block}
 .preview{background:var(--bg-2);border:1px solid var(--line);border-radius:12px;padding:13px 14px;margin:4px 0 16px}
 .preview .pr{display:flex;justify-content:space-between;align-items:center;padding:4px 0;font-size:13.5px}
 .preview .pr span{color:var(--muted)} .preview .pr b{font-family:var(--mono);font-weight:500;font-variant-numeric:tabular-nums}
