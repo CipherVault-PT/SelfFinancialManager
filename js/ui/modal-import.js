@@ -24,7 +24,7 @@ const BROKERS = [
 
 export function modalImport(error = '') {
   openModal(`${header}
-    <p class="mlead">Cria as posições, as <b>vendas com a data de cada compra</b> (para o IRS) e os dividendos a partir do extrato da corretora. O ficheiro é lido <b>só neste dispositivo</b>.</p>
+    <p class="mlead">Cria as posições, as <b>vendas com a data de cada compra</b> (para o IRS), os dividendos e, na XTB, os <b>CFDs</b> a partir do extrato da corretora. O ficheiro é lido <b>só neste dispositivo</b>.</p>
     <div class="imp-brokers">${BROKERS.map(([n, s, on]) => `<div class="imp-b${on ? '' : ' off'}"><b>${n}</b><span>${s}</span></div>`).join('')}</div>
     <div class="imp-how"><b>XTB:</b> na xStation, abre o <i>Histórico</i> da conta, escolhe o período <b>desde que abriste a conta até hoje</b> e exporta para <i>Excel</i>. Se tens conta em euros e em dólares, importa um ficheiro de cada.</div>
     <div class="imp-how"><b>Trade Republic:</b> exporta as <i>transações</i> em CSV, <b>desde que abriste a conta</b>. Não precisas de mexer no ficheiro.</div>
@@ -49,7 +49,10 @@ async function readStatement(f) {
   if (head[0] === 0x50 && head[1] === 0x4b) {
     const wb = await readXlsx(await f.arrayBuffer());
     if (!isXtb(wb)) throw new Error('Não reconheci este ficheiro. A app lê o extrato da XTB (Excel) e as transações da Trade Republic (CSV).');
-    return parseXtb(wb, { rates: state.cache.rates });
+    const stmt = parseXtb(wb, { rates: state.cache.rates });
+    const coins = Object.fromEntries(Object.values(knownCoins()).map(c => [c.id, c.thumb]));
+    for (const r of [...stmt.cfds?.open ?? [], ...stmt.cfds?.closed ?? []]) if (r.coin && coins[r.coin]) r.thumb = coins[r.coin];
+    return stmt;
   }
   const text = await f.text(), head2 = parseCsv(text.slice(0, 4000));
   const pick = $('.imp-pick');
@@ -78,16 +81,23 @@ function preview(stmt, replace = true) {
   const plan = planImport(stmt, { replace: hasManual && replace });
   const s = plan.summary, cur = stmt.currency;
   const names = [...new Set(stmt.open.map(r => r.name))];
+  const cfdNoQuote = [...new Set((stmt.cfds?.open ?? []).filter(r => !r.coin && !r.y).map(r => r.name))];
   const stale = stmt.snapshot && daysBetween(stmt.snapshot, todayISO()) > 7;
   const row = (ic, html, cls = '') => `<div class="imp-row ${cls}"><span class="imp-ic" aria-hidden="true">${ic}</span><div>${html}</div></div>`;
   const rows = [
     s.openLots && row('📈', `<b>${plural(s.openLots, 'compra em aberto', 'compras em aberto')}</b> em ${plural(s.touched, 'posição', 'posições')}${names.length ? ` <small>${esc(names.join(', '))}</small>` : ''}`),
     s.sales && row('🧾', `<b>${plural(s.sales, 'venda', 'vendas')}</b> (${plural(s.saleLots, 'compra vendida', 'compras vendidas')}) — vão para o Histórico e para o relatório do IRS`),
     s.dividends && row('💰', `<b>${plural(s.dividends, 'dividendo', 'dividendos')}</b> com o imposto retido`),
+    s.cfdOpen && row('⚡', `<b>${plural(s.cfdOpen, 'CFD em aberto', 'CFDs em aberto')}</b> <small>${esc(s.cfdNames.join(', '))}</small> — com a margem, a alavancagem e o swap já cobrado`),
+    s.cfdSales && row('🧾', `<b>${plural(s.cfdSales, 'CFD fechado', 'CFDs fechados')}</b> · resultado <b class="${s.cfdPl >= 0 ? 'up' : 'down'}">${money(s.cfdPl, cur)}</b> (já com swap e comissões) — vão para o Histórico`),
+    s.cfdUpdated && row('↻', `Swap e cotação ${s.cfdUpdated === 1 ? 'de 1 CFD atualizados' : `de ${s.cfdUpdated} CFDs atualizados`} para a data do extrato`),
     s.reduced && row('↘', `${plural(s.reduced, 'compra importada antes foi vendida', 'compras importadas antes foram vendidas')} entretanto`),
     s.removedLots + s.removedSales > 0 && row('🔁', `${s.removedLots + s.removedSales === 1 ? 'Sai' : 'Saem'} ${[s.removedLots && plural(s.removedLots, 'entrada', 'entradas'), s.removedSales && plural(s.removedSales, 'venda', 'vendas')].filter(Boolean).join(' e ')} que registaste à mão${s.removedPositions.length ? ` <small>sai: ${esc(s.removedPositions.join(', '))}</small>` : ''}`),
     s.skipped && row('↷', `${plural(s.skipped, 'movimento já importado', 'movimentos já importados')} — ignorado${s.skipped === 1 ? '' : 's'}`, 'muted'),
-    stmt.cfd.count && row('⚠', `${plural(stmt.cfd.count, 'operação CFD ignorada', 'operações CFD ignoradas')} (resultado ${money(stmt.cfd.pl, cur)}). A app só acompanha ações e ETFs; para o IRS dos CFDs usa o relatório fiscal da XTB.`, 'warn'),
+    stmt.cfd.count && row('⚠', stmt.cfds
+      ? `${plural(stmt.cfd.count, 'operação ignorada', 'operações ignoradas')} (sem volume ou preço no ficheiro).`
+      : `${plural(stmt.cfd.count, 'operação CFD ignorada', 'operações CFD ignoradas')} (resultado ${money(stmt.cfd.pl, cur)}). Este formato antigo do extrato não traz o que a app precisa dos CFDs; exporta de novo na xStation.`, 'warn'),
+    cfdNoQuote.length && row('ℹ', `CFD sem cotação ao vivo: ${esc(cfdNoQuote.join(', '))} — fica com o preço do extrato; atualiza em "Preço atual".`, 'muted'),
     stmt.approx?.length && (stmt.kind === 'crypto'
       ? row('ℹ', `${plural(stmt.approx.length, 'receção', 'receções')} de cripto (${esc([...new Set(stmt.approx.map(a => a.symbol))].join(', '))}) — custo pelo valor no dia em que chegou. Se veio de outra corretora, o custo e a data reais são os da compra original.`, 'warn')
       : row('ℹ', `${stmt.approx.map(a => `${esc(a.name)}: ${num(a.units)} un. compradas antes de ${esc(stmt.period?.from ?? '')}`).join('; ')} — custo pelo preço médio da corretora e data aproximada. Para valores exatos, exporta desde a abertura da conta.`, 'warn')),
@@ -120,7 +130,7 @@ function preview(stmt, replace = true) {
     applyImport(plan);
     commit();
     closeModal();
-    toast(`Extrato importado${s.sales ? ` · ${plural(s.sales, 'venda', 'vendas')}` : ''}${s.openLots ? ` · ${plural(s.touched, 'posição', 'posições')}` : ''}`);
+    toast(`Extrato importado${s.sales ? ` · ${plural(s.sales, 'venda', 'vendas')}` : ''}${s.openLots ? ` · ${plural(s.touched, 'posição', 'posições')}` : ''}${s.cfdOpen + s.cfdSales ? ` · ${plural(s.cfdOpen + s.cfdSales, 'CFD', 'CFDs')}` : ''}`);
     refresh({ force: true });
   };
 }

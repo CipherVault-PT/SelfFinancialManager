@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { deflateRawSync, crc32 } from 'node:zlib';
 import { state } from '../js/store.js';
 import { readXlsx, parseSheet, colIndex, excelDate } from '../js/import/xlsx.js';
-import { xtbToYahoo, guessQuoteCur, parseXtb, isXtb } from '../js/import/xtb.js';
+import { xtbToYahoo, guessQuoteCur, parseXtb, isXtb, cfdUnderlying } from '../js/import/xtb.js';
 import { planImport, applyImport, manualCount } from '../js/import/apply.js';
 import { reset, memoryStorage } from './helpers.js';
+import { cfdMetrics } from '../js/calc.js';
 
 /* ---------- gerar um .xlsx em memória ---------- */
 
@@ -253,7 +254,7 @@ function xtbNewSheets({ cur = 'EUR', open = [], closed = [], cash = [] } = {}) {
     'Open Positions': [['Account number', '000'], ['Open Positions'], ['Data as of report generated', at('2026-06-30', 23)],
       ['Product', 'Metric', 'Amount', 'Currency'], ['My Trades', 'Open position value', 1, cur], ['My Trades', 'Open position profit', 0, cur], [],
       ['Note', 'Summary values and open positions are shown as of the report generation time'],
-      ['Product', 'Instrument/Position', 'Ticker', 'Category', 'Type', 'Volume', 'Value', 'Current price', 'Open price', 'Open time (UTC)', 'Stop Loss', 'Take Profit', 'Net Profit %', 'Net Profit', 'Gross Profit'],
+      ['Product', 'Instrument/Position', 'Ticker', 'Category', 'Type', 'Volume', 'Value', 'Current price', 'Open price', 'Open time (UTC)', 'Stop Loss', 'Take Profit', 'Net Profit %', 'Net Profit', 'Gross Profit', 'Margin', 'Open Commission', 'Swap', 'Rollover'],
       ...open],
   };
 }
@@ -264,7 +265,7 @@ const NC = (id, ticker, units, price, date, cost, closeDate, cp, sale, cat = 'ST
   ['Empresa', ticker, cat, 'BUY', units, price, at(date), cp, at(closeDate, 15), 'My Trades', sale - cost, sale - cost, cost, sale, null, null, 0, null, null, null, null, null, 'Android', id];
 const newSample = async (data, rates = RATES) => parseXtb(await readXlsx(makeXlsx(xtbNewSheets(data))), { rates });
 
-test('XTB (formato de 2026): posições abertas pelo valor menos o lucro, vendas, juros; CFDs e totais de fora', async () => {
+test('XTB (formato de 2026): posições abertas pelo valor menos o lucro, vendas, juros; CFDs à parte e totais de fora', async () => {
   const s = await newSample({
     open: [NS('Empresa A', 'ZZA.US', 'STOCK'), NO('701', 'ZZA.US', 10, 20, '2026-02-02', 150, 17.5, -21),
       NS('Fundo B', 'ZZB.DE', 'ETF'), NO('702', 'ZZB.DE', 4, 50, '2026-03-03', 220, 55, 20),
@@ -284,7 +285,9 @@ test('XTB (formato de 2026): posições abertas pelo valor menos o lucro, vendas
   assert.deepEqual(s.closed.map(r => [r.id, r.y, r.units, r.cost, r.proceeds, r.date, r.closeDate]), [
     ['801', 'ZZA', 5, 77.4, 90.3, '2025-11-03', '2026-04-01'], ['802', 'ZZC.LS', 100, 200, 250, '2026-01-05', '2026-02-02'],
   ]);
-  assert.equal(s.cfd.count, 2, 'ouro (CFD) aberto e petróleo (CFD) fechado');
+  assert.equal(s.cfd.count, 0);
+  assert.deepEqual(s.cfds.open.map(r => [r.id, r.y, r.side, r.units, r.quoteCur]), [['703', 'GC=F', 'buy', 1, 'USD']], 'ouro (CFD) aberto');
+  assert.deepEqual(s.cfds.closed.map(r => [r.id, r.y, r.pl, r.proceeds - r.cost]), [['803', 'BZ=F', 5, 5]], 'petróleo (CFD) fechado');
   assert.deepEqual(s.interest, { gross: 2, tax: 0.5 });
   assert.equal(s.deposits, 1000);
   assert.ok(isXtb(await readXlsx(makeXlsx(xtbNewSheets()))));
@@ -302,4 +305,122 @@ test('XTB: a conta em dólares fica separada da conta em euros (mesma ação nas
   assert.deepEqual(zza.map(p => [p.currency, p.lots.length, p.lots[0].cost]).sort(), [['EUR', 1, 171], ['USD', 1, 63]]);
   assert.deepEqual(state.closed.map(c => [c.currency, c.proceeds]), [['USD', 50]]);
   assert.equal(planImport(usd).summary.changes, 0, 'reimportar não duplica');
+});
+
+/* ---------- CFDs da XTB (dados inventados) ---------- */
+
+// posição de um CFD: volume, valor nominal (na moeda da conta), cotação, abertura, lucro, margem, comissão, swap, rollover
+const FO = (id, ticker, type, volume, price, date, value, mkt, gross, margin, swap = 0, rollover = 0, commission = 0) =>
+  ['My Trades', id, ticker, null, type, volume, value, mkt, price, at(date), null, null, 0, gross + swap + rollover, gross, margin, commission, swap, rollover];
+const FC = (id, ticker, cat, type, volume, price, date, closeDate, cp, { pl, gross, purchase, margin, swap = 0, commission = 0 }) =>
+  ['Instr', ticker, cat, type, volume, price, at(date), cp, at(closeDate, 15), 'My Trades', pl, gross, purchase, purchase + gross, null, null, commission, margin, swap, 0, null, null, 'Android', id];
+
+test('CFD da XTB: ativo por trás do ticker (cripto, índice, matéria-prima, moedas, ação)', () => {
+  assert.deepEqual(cfdUnderlying('ETHEREUM'), { coin: 'ethereum', symbol: 'ETH', name: 'Ethereum', quoteCur: 'USD', leverage: 2 });
+  assert.equal(cfdUnderlying('X', 'Bitcoin').coin, 'bitcoin');
+  assert.deepEqual([cfdUnderlying('US500').y, cfdUnderlying('US500').quoteCur], ['^GSPC', 'USD']);
+  assert.deepEqual([cfdUnderlying('DE40').y, cfdUnderlying('DE40').quoteCur], ['^GDAXI', 'EUR']);
+  assert.equal(cfdUnderlying('OIL.WTI').y, 'CL=F');
+  assert.deepEqual([cfdUnderlying('EURUSD').y, cfdUnderlying('EURUSD').quoteCur], ['EURUSD=X', 'USD']);
+  assert.deepEqual([cfdUnderlying('ZZD.US_9').y, cfdUnderlying('ZZD.US_9').symbol], ['ZZD', 'ZZD']);
+  assert.deepEqual([cfdUnderlying('ABCXYZ').y, cfdUnderlying('ABCXYZ').symbol], [null, 'ABCXYZ']);
+});
+
+const cfdStatement = (extra = {}) => newSample({
+  open: [
+    NS('Ethereum', 'ETHEREUM', 'CRT'),
+    // 0,5 ETH a 2000 $, agora 2100 $; nominal 2100 × 0,5 / 1,17; alavancagem 1:2; 3,20 € de swap em 10 noites
+    FO('901', 'ETHEREUM', 'BUY', 0.5, 2000, '2026-06-20', 1050 / 1.17, 2100, 50 / 1.17, 525 / 1.17, -3.2),
+    NS('US500', 'US500', 'IND'),
+    // venda de 0,1 lotes (50 $ por ponto) a 5000, agora 4900
+    FO('902', 'US500', 'SELL', 0.1, 5000, '2026-06-29', 24500 / 1.17, 4900, 500 / 1.17, 1225 / 1.17),
+    NS('Empresa D', 'ZZD.US_9', 'STOCK'),
+    // CFD de ação com categoria de ação: apanhado pela margem (1:5)
+    FO('903', 'ZZD.US_9', 'BUY', 10, 100, '2026-06-01', 1170 / 1.17, 117, 170 / 1.17, 234 / 1.17, -1, -0.5),
+    NS('Empresa A', 'ZZA.US', 'STOCK'), NO('701', 'ZZA.US', 10, 20, '2026-02-02', 150, 17.5, -21),
+  ],
+  closed: [
+    FC(904, 'ETHEREUM', 'CRT', 'BUY', 0.2, 1800, '2026-05-02', '2026-05-09', 1900,
+      { pl: 15.1, gross: 20 / 1.17, purchase: 360 / 1.17, margin: 180 / 1.17, swap: -1.99 }),
+  ],
+  ...extra,
+});
+
+test('CFD da XTB: abertos e fechados com margem, alavancagem, tamanho do contrato e swap cobrado', async () => {
+  const s = await cfdStatement();
+  assert.deepEqual(s.open.map(r => r.id), ['701'], 'a ação real continua à parte');
+  const [eth, spx, zzd] = s.cfds.open;
+  assert.deepEqual([eth.coin, eth.symbol, eth.side, eth.units, eth.price, eth.lastPrice, eth.leverage, eth.quoteCur, eth.swap],
+    ['ethereum', 'ETH', 'buy', 0.5, 2000, 2100, 2, 'USD', 3.2]);
+  near(eth.cost, Math.round((525 / 1.17) * (2000 / 2100) * 100) / 100, 1e-9);
+  near(eth.swapPct, Math.round((3.2 / (1050 / 1.17) / 10) * 100 * 1e5) / 1e5, 1e-12);
+  assert.deepEqual([spx.y, spx.side, spx.size, spx.units, spx.leverage, spx.quoteCur], ['^GSPC', 'sell', 50, 5, 20, 'USD']);
+  assert.equal(spx.swapPct, undefined, 'sem swap ainda');
+  assert.deepEqual([zzd.y, zzd.side, zzd.units, zzd.leverage, zzd.quoteCur, zzd.swap], ['ZZD', 'buy', 10, 5, 'USD', 1.5]);
+  const [c] = s.cfds.closed;
+  assert.deepEqual([c.id, c.coin, c.units, c.price, c.closePrice, c.leverage, c.pl, c.swap, c.closeDate], ['904', 'ethereum', 0.2, 1800, 1900, 2, 15.1, 1.99, '2026-05-09']);
+  near(c.cost, 153.85, 1e-9);
+  near(c.proceeds, 168.95, 1e-9);
+});
+
+test('CFD da XTB: importar cria as posições CFD, troca o CFD registado à mão e não duplica', async () => {
+  reset();
+  state.cache.rates = { ...state.cache.rates, USD: 1.17 };
+  state.positions = [{
+    id: 'm-eth', kind: 'cfd', platform: 'XTB', currency: 'EUR', name: 'Ethereum', symbol: 'ETH', coingeckoId: 'ethereum', quoteCur: 'USD',
+    side: 'buy', leverage: 2, swapPct: 0.05, lots: [{ shares: 0.5, cost: 430, priceQ: 2001, priceCur: 'USD', date: '2026-06-20' }],
+  }];
+  const s = await cfdStatement();
+  assert.deepEqual(manualCount('XTB', s), { lots: 1, sales: 0 });
+  const plan = planImport(s);
+  assert.equal(plan.summary.cfdOpen, 3);
+  assert.equal(plan.summary.cfdSales, 1);
+  near(plan.summary.cfdPl, 15.1, 1e-9);
+  assert.equal(plan.summary.removedLots, 1);
+  applyImport(plan);
+
+  const eth = state.positions.find(p => p.id === 'm-eth');
+  assert.ok(eth, 'o CFD registado à mão fica com o id (alertas, diário)');
+  assert.deepEqual(eth.lots.map(l => [l.shares, l.priceQ, l.src]), [[0.5, 2000, 'xtbo:901']]);
+  assert.deepEqual([eth.swapPaid, eth.swapAt, eth.manualPrice, eth.leverage], [3.2, '2026-06-30', 2100, 2]);
+  assert.ok(eth.swapPct > 0 && eth.swapPct < 0.05, 'swap por noite do extrato');
+  const spx = state.positions.find(p => p.quoteSymbol === '^GSPC');
+  assert.deepEqual([spx.kind, spx.side, spx.name, spx.leverage, spx.manualPrice, spx.swapPaid], ['cfd', 'sell', 'S&P 500', 20, 4900, 0]);
+  assert.ok(state.positions.some(p => p.kind === 'stock' && p.quoteSymbol === 'ZZA'));
+
+  const closedEth = state.closed.find(c => c.kind === 'cfd');
+  assert.deepEqual([closedEth.coingeckoId, closedEth.side, closedEth.closedAt, closedEth.swapPaid, closedEth.exitPrice, closedEth.parentId],
+    ['ethereum', 'buy', '2026-05-09', 1.99, 1900, 'm-eth']);
+  near(closedEth.proceeds - closedEth.lots[0].cost, 15.1, 1e-9);
+
+  // no dia do extrato: lucro pela cotação do extrato menos o swap cobrado (sem estimativa a mais)
+  const m = cfdMetrics(eth, 'EUR', Date.parse('2026-06-30T12:00:00'));
+  near(m.plPos, (0.5 * 100) / 1.17 - 3.2, 1e-9);
+  assert.equal(m.cfd.estimated, false);
+  // dois dias depois, junta a estimativa das duas noites
+  const later = cfdMetrics(eth, 'EUR', Date.parse('2026-07-02T12:00:00'));
+  near(later.cfd.swap, 3.2 + 2 * later.cfd.swapDaily, 1e-9);
+  assert.equal(later.cfd.estimated, true);
+
+  assert.equal(planImport(await cfdStatement()).summary.changes, 0, 'reimportar não duplica');
+});
+
+test('CFD da XTB: extrato seguinte fecha o CFD aberto e atualiza o swap dos outros', async () => {
+  reset();
+  state.cache.rates = { ...state.cache.rates, USD: 1.17 };
+  applyImport(planImport(await cfdStatement()));
+  const next = await newSample({
+    open: [NS('US500', 'US500', 'IND'), FO('902', 'US500', 'SELL', 0.1, 5000, '2026-06-29', 24000 / 1.17, 4800, 1000 / 1.17, 1200 / 1.17, -2.5)],
+    closed: [FC(901, 'ETHEREUM', 'CRT', 'BUY', 0.5, 2000, '2026-06-20', '2026-07-01', 2200,
+      { pl: 80, gross: 100 / 1.17, purchase: 1000 / 1.17, margin: 500 / 1.17, swap: -5.47 })],
+  });
+  next.snapshot = '2026-07-02';
+  const plan = planImport(next);
+  assert.equal(plan.summary.cfdSales, 1);
+  assert.equal(plan.summary.cfdUpdated, 1, 'swap do US500 atualizado');
+  applyImport(plan);
+  assert.ok(!state.positions.some(p => p.coingeckoId === 'ethereum'), 'o CFD fechado sai das posições');
+  const spx = state.positions.find(p => p.quoteSymbol === '^GSPC');
+  assert.deepEqual([spx.swapPaid, spx.swapAt, spx.manualPrice], [2.5, '2026-07-02', 4800]);
+  assert.equal(state.closed.filter(c => c.kind === 'cfd').length, 2);
 });

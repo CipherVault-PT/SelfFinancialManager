@@ -152,7 +152,7 @@ function cfdCard(p) {
       <div class="pg"><span class="gk">Margem</span><span class="gv">${money(m.cost, cur)}</span></div>
       <div class="pg"><span class="gk">Cotação ${esc(m.nativeCur)}</span><span class="gv">${price(m.nativePrice, m.nativeCur)}</span></div>
     </div>
-    <div class="divline">Exposição <b>${money(c.exposure, cur)}</b>${c.swapDaily > 0 ? ` · swap ${c.estimated ? '≈ ' : ''}<b class="down">−${money(c.swapDaily, cur)}/dia</b>${c.swap > 0 ? ` (${c.estimated ? 'até agora ≈' : 'pago'} −${money(c.swap, cur)})` : ''}` : ''}</div>
+    <div class="divline">Exposição <b>${money(c.exposure, cur)}</b>${c.swapDaily > 0 ? ` · swap ≈ <b class="down">−${money(c.swapDaily, cur)}/noite</b>` : ''}${c.swap > 0 ? ` · ${c.estimated ? 'swap até agora ≈' : 'swap cobrado'} <b class="down">−${money(c.swap, cur)}</b>` : ''}</div>
     <div class="pos-act">
       <div class="acts-main">
         ${!m.live ? `<button class="btn ghost" data-action="price" data-id="${id}">Preço atual</button>` : ''}
