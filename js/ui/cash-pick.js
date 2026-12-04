@@ -6,9 +6,10 @@ import { esc, money } from '../format.js';
 
 /**
  * Campo "para onde vai / de onde vem o dinheiro" das vendas e compras.
- * `amount()` dá o valor da operação na moeda `currency()` para mostrar o efeito no saldo.
+ * `amount()` dá o valor da operação na moeda `currency()` para mostrar o efeito no saldo;
+ * `empty` é a dica a mostrar numa compra quando não há nenhum saldo de onde tirar.
  */
-export function cashPicker(el, { mode, platform, currency, amount }) {
+export function cashPicker(el, { mode, platform, currency, amount, label = null, empty = '' }) {
   let choice = null;
 
   const accountFor = v => (v === BROKER ? brokerAccount(platform(), currency())
@@ -17,8 +18,8 @@ export function cashPicker(el, { mode, platform, currency, amount }) {
   function render() {
     const { opts, pick } = mode === 'sale' ? saleDestinations(platform(), currency()) : buySources(platform(), currency());
     if (!opts.some(o => o.v === choice)) choice = pick;
-    if (mode === 'buy' && opts.length < 2) { el.innerHTML = ''; choice = 'new'; return; }
-    el.innerHTML = `<div class="field"><label for="${mode}Cash">${mode === 'sale' ? 'Para onde vai o dinheiro' : 'De onde vem o dinheiro'}</label>
+    if (mode === 'buy' && opts.length < 2) { el.innerHTML = empty ? `<div class="curhint" style="margin:-4px 0 14px">${esc(empty)}</div>` : ''; choice = 'new'; return; }
+    el.innerHTML = `<div class="field"><label for="${mode}Cash">${esc(label ?? (mode === 'sale' ? 'Para onde vai o dinheiro' : 'De onde vem o dinheiro'))}</label>
       <select class="inp" id="${mode}Cash">${opts.map(o => `<option value="${esc(o.v)}"${o.v === choice ? ' selected' : ''}>${esc(o.label)}${o.bal > 0.005 ? ` — ${esc(money(o.bal, o.cur))}` : ''}</option>`).join('')}</select>
       <div class="curhint" id="${mode}CashHint"></div></div>`;
     el.querySelector('select').onchange = e => { choice = e.target.value; update(); };

@@ -62,16 +62,20 @@ export function priceInfo(p) {
   return { price: p.manualPrice > 0 ? p.manualPrice : pAvg(p), cur: p.currency, live: false, dayPct: null, ts: null };
 }
 
-/** Preço do ativo de um CFD (cripto pela CoinGecko/Binance, o resto pelo Yahoo), na moeda em que cota. */
+/**
+ * Preço do ativo de um CFD (cripto pela CoinGecko/Binance, o resto pelo Yahoo), na moeda em que cota.
+ * Com o spread da corretora, é o preço a que ela fecha a posição: o de venda numa compra, o de compra numa venda.
+ */
 function cfdPrice(p) {
   const qc = p.quoteCur || 'USD';
+  const half = ((+p.spread > 0 ? +p.spread : 0) / 2) * (p.side === 'sell' ? -1 : 1);
   if (p.coingeckoId) {
     const q = state.cache.prices[p.coingeckoId], k = qc.toLowerCase();
-    if (q?.[k] > 0) return { price: q[k], cur: qc, live: true, dayPct: finiteOr(q[`${k}_24h_change`]), ts: q.ts };
-    if (q?.usd > 0 && canConvert(qc)) return { price: conv(q.usd, 'USD', qc), cur: qc, live: true, dayPct: finiteOr(q.usd_24h_change), ts: q.ts };
+    if (q?.[k] > 0) return { price: q[k] - half, cur: qc, live: true, dayPct: finiteOr(q[`${k}_24h_change`]), ts: q.ts };
+    if (q?.usd > 0 && canConvert(qc)) return { price: conv(q.usd, 'USD', qc) - half, cur: qc, live: true, dayPct: finiteOr(q.usd_24h_change), ts: q.ts };
   } else {
     const lv = p.quoteSymbol ? state.cache.stockPrices[p.quoteSymbol] : null;
-    if (lv?.price > 0 && lv.cur === qc) return { price: lv.price, cur: qc, live: true, dayPct: finiteOr(lv.dayPct), ts: lv.ts };
+    if (lv?.price > 0 && lv.cur === qc) return { price: lv.price - half, cur: qc, live: true, dayPct: finiteOr(lv.dayPct), ts: lv.ts };
   }
   return { price: p.manualPrice > 0 ? p.manualPrice : cfdOpen(p), cur: qc, live: false, dayPct: null, ts: null };
 }

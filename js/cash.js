@@ -47,15 +47,16 @@ export function saleDestinations(platform, currency) {
   return { opts, pick };
 }
 
-/** Opções de origem de uma compra: os fundos com saldo e "dinheiro novo". */
+/** Opções de origem de uma compra: os fundos com saldo e "dinheiro novo"; sugere a última escolha nessa corretora. */
 export function buySources(platform, currency) {
   const opts = [{ v: 'new', label: 'Dinheiro novo (depositado agora)' }];
   for (const c of state.cash) {
     const bal = cashBal(c);
     if (bal > 0.005) opts.push({ v: `cash:${c.id}`, label: accountLabel(c), bal, cur: c.currency });
   }
-  const broker = brokerAccount(platform, currency);
-  return { opts, pick: broker && cashBal(broker) > 0.005 ? `cash:${broker.id}` : 'new' };
+  const broker = brokerAccount(platform, currency), remembered = state.settings.cashSrc?.[platform];
+  const pick = opts.some(o => o.v === remembered) ? remembered : broker && cashBal(broker) > 0.005 ? `cash:${broker.id}` : 'new';
+  return { opts, pick };
 }
 
 /**
@@ -77,6 +78,7 @@ export const creditSale = (choice, { saleId, ...o }) => creditCash(choice, { ...
  * na moeda da compra; o resto é dinheiro novo.
  */
 export function debitBuy(choice, { amount, currency, platform, date, posId }) {
+  if (choice && state.settings.cashSrc?.[platform] !== choice) state.settings.cashSrc = { ...state.settings.cashSrc, [platform]: choice };
   const c = accountOf(choice, platform, currency, false);
   if (!c || !(amount > 0)) return 0;
   const avail = conv(Math.max(0, cashBal(c)), c.currency, currency);

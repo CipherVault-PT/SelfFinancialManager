@@ -11,6 +11,7 @@ import { $, $$, toast, closeModal, modalOpen } from './ui/dom.js';
 import { applyAccent } from './ui/theme.js';
 import { initBackground } from './ui/background.js';
 import { modalAdd, modalReinforce, modalClose, modalStockPrice, deletePosition, undoSale } from './ui/modal-position.js';
+import { modalCfd } from './ui/modal-cfd.js';
 import { modalAlert, notifyAlerts } from './ui/modal-alert.js';
 import { modalCash } from './ui/modal-cash.js';
 import { modalSettings, configureSettings } from './ui/modal-settings.js';
@@ -85,6 +86,7 @@ const ACTIONS = {
   close: modalClose,
   alert: modalAlert,
   price: modalStockPrice,
+  'cfd-edit': id => modalCfd(id),
   delete: deletePosition,
   'undo-sale': undoSale,
   plan: modalPlan,
