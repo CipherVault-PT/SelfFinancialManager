@@ -84,7 +84,8 @@ const nightsSince = (date, now = Date.now()) => {
 
 /**
  * Métricas de um CFD: o lucro é a diferença de preço × volume (ao contrário, numa venda), menos o swap das noites
- * em que esteve aberto (estimado pela % diária da corretora, ou o valor que registaste). O "custo" é a margem e o
+ * em que esteve aberto (o do extrato da corretora, mais a estimativa pela % diária para as noites seguintes;
+ * sem extrato, só a estimativa). O "custo" é a margem e o
  * "valor" é margem + lucro — o que a posição vale na conta. A exposição é o valor total do contrato.
  */
 export function cfdMetrics(p, cur = disp(), now = Date.now()) {
@@ -92,7 +93,8 @@ export function cfdMetrics(p, cur = disp(), now = Date.now()) {
   const open = cfdOpen(p), qc = pi.cur;
   const exposure = conv(u * pi.price, qc, p.currency);
   const swapDaily = exposure * Math.max(0, +p.swapPct || 0) / 100;
-  const swap = Number.isFinite(p.swapPaid) ? p.swapPaid
+  const paid = Number.isFinite(p.swapPaid), after = paid && p.swapAt ? nightsSince(p.swapAt, now) : 0;
+  const swap = paid ? p.swapPaid + swapDaily * after
     : (p.lots ?? []).reduce((s, l) => s + conv(l.shares * pi.price, qc, p.currency) * Math.max(0, +p.swapPct || 0) / 100 * nightsSince(l.date, now), 0);
   const plPos = conv(side * (pi.price - open) * u, qc, p.currency) - swap;
   const valPos = margin + plPos, plp = margin > 0 ? (plPos / margin) * 100 : 0;
@@ -103,7 +105,7 @@ export function cfdMetrics(p, cur = disp(), now = Date.now()) {
     u, cost: margin, avg: open, live: pi.live, ts: pi.ts, nativePrice: pi.price, nativeCur: qc,
     valPos, plPos, plp, invD, valD, plD, dayPct: pi.dayPct == null ? null : side * pi.dayPct, dayD, dayAt,
     dayToday: dayAt != null && sameDay(dayAt, now),
-    cfd: { side: side > 0 ? 'buy' : 'sell', open, exposure, leverage: +p.leverage || null, swap, swapDaily, estimated: !Number.isFinite(p.swapPaid) },
+    cfd: { side: side > 0 ? 'buy' : 'sell', open, exposure, leverage: +p.leverage || null, swap, swapDaily, estimated: !paid || (after > 0 && swapDaily > 0) },
   };
 }
 
