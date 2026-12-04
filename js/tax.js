@@ -141,7 +141,7 @@ export function taxCSV(lines) {
   const head = ['Ativo', 'Símbolo', 'Corretora', 'Tipo', 'Quantidade', 'Data aquisição', 'Valor aquisição (EUR)',
     'Data realização', 'Valor realização (EUR)', 'Mais/menos-valia (EUR)', 'Dias detido', 'Observações'];
   const rows = lines.map(l => [
-    l.name, l.symbol, l.platform, l.kind === 'crypto' ? 'Cripto' : 'Ação/ETF', qtyTxt(l.units),
+    l.name, l.symbol, l.platform, l.kind === 'crypto' ? 'Cripto' : l.kind === 'cfd' ? 'CFD' : 'Ação/ETF', qtyTxt(l.units),
     l.acqDate || '', num2(l.acqEUR), l.saleDate || '', num2(l.saleEUR), num2(l.gain), l.days ?? '', lineNotes(l),
   ]);
   return toCSV(head, rows);

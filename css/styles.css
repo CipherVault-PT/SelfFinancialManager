@@ -684,4 +684,6 @@ a.btn{text-decoration:none}
 .ch-hist.up{fill:rgba(84,194,149,.6)} .ch-hist.down{fill:rgba(227,123,97,.6)}
 .ch-pl{position:absolute;left:4px;transform:translateY(2px);font-size:10.5px;font-family:var(--mono);color:var(--muted-2);pointer-events:none}
 .ch-sig{font-size:12.5px;color:var(--text);margin-top:8px;line-height:1.5}
+.chip.cfdchip{background:rgba(242,166,90,.14);color:#F2A65A;border-color:rgba(242,166,90,.35)}
+.plp small{font-family:var(--body);font-size:10.5px}
 

@@ -75,7 +75,7 @@ const tvUrl = v => {
 /** Gráfico de uma posição: ação ou ETF (Yahoo) ou cripto (Binance/CoinGecko). */
 export function modalChart(id) {
   const p = state.positions.find(x => x.id === id);
-  const coin = p?.kind === 'crypto' && p.coingeckoId ? { id: p.coingeckoId, symbol: p.symbol, cur: p.currency } : null;
+  const coin = (p?.kind === 'crypto' || p?.kind === 'cfd') && p.coingeckoId ? { id: p.coingeckoId, symbol: p.symbol, cur: p.kind === 'cfd' ? p.quoteCur || 'USD' : p.currency } : null;
   if (!p || (!coin && !p.quoteSymbol)) return;
   const ad = avgDisp(p);
   open({ y: coin ? null : p.quoteSymbol, coin, name: p.name, sub: `${p.symbol || p.quoteSymbol} · ${p.platform}`, avg: ad.value > 0 ? ad : null, lots: p.lots ?? [] });

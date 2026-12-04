@@ -13,6 +13,7 @@ export const assetKey = p => (p.kind === 'crypto' ? `c:${p.coingeckoId || p.symb
 export function holdings(cur) {
   const out = new Map();
   for (const p of state.positions) {
+    if (p.kind === 'cfd') continue; // alavancado e de curto prazo: fora da alocação alvo
     const k = assetKey(p), v = metrics(p, cur).valD;
     const h = out.get(k) ?? { key: k, name: p.name, value: 0 };
     h.value += v;

@@ -35,8 +35,16 @@ export const feeFor = platform =>
 
 export const quoteCurOf = p => (p.kind === 'crypto' ? p.currency : p.quoteCur || p.currency);
 
+/** Preço médio de abertura de um CFD, na moeda em que o ativo cota. */
+export function cfdOpen(p) {
+  let w = 0, u = 0;
+  for (const l of p.lots ?? []) if (l.priceQ > 0) { w += l.shares * l.priceQ; u += l.shares; }
+  return u > 0 ? w / u : 0;
+}
+
 /** Preço atual na moeda em que cota, se é ao vivo e a variação do dia. */
 export function priceInfo(p) {
+  if (p.kind === 'cfd') return cfdPrice(p);
   if (p.kind === 'crypto') {
     const q = state.cache.prices[p.coingeckoId];
     const k = String(p.currency).toLowerCase();
@@ -54,11 +62,57 @@ export function priceInfo(p) {
   return { price: p.manualPrice > 0 ? p.manualPrice : pAvg(p), cur: p.currency, live: false, dayPct: null, ts: null };
 }
 
+/** Preço do ativo de um CFD (cripto pela CoinGecko/Binance, o resto pelo Yahoo), na moeda em que cota. */
+function cfdPrice(p) {
+  const qc = p.quoteCur || 'USD';
+  if (p.coingeckoId) {
+    const q = state.cache.prices[p.coingeckoId], k = qc.toLowerCase();
+    if (q?.[k] > 0) return { price: q[k], cur: qc, live: true, dayPct: finiteOr(q[`${k}_24h_change`]), ts: q.ts };
+    if (q?.usd > 0 && canConvert(qc)) return { price: conv(q.usd, 'USD', qc), cur: qc, live: true, dayPct: finiteOr(q.usd_24h_change), ts: q.ts };
+  } else {
+    const lv = p.quoteSymbol ? state.cache.stockPrices[p.quoteSymbol] : null;
+    if (lv?.price > 0 && lv.cur === qc) return { price: lv.price, cur: qc, live: true, dayPct: finiteOr(lv.dayPct), ts: lv.ts };
+  }
+  return { price: p.manualPrice > 0 ? p.manualPrice : cfdOpen(p), cur: qc, live: false, dayPct: null, ts: null };
+}
+
+/** Dias desde a abertura (para o swap, cobrado todas as noites). */
+const nightsSince = (date, now = Date.now()) => {
+  const t = Date.parse(`${date}T00:00:00`);
+  return Number.isFinite(t) ? Math.max(0, Math.floor((now - t) / 86_400_000)) : 0;
+};
+
+/**
+ * Métricas de um CFD: o lucro é a diferença de preço × volume (ao contrário, numa venda), menos o swap das noites
+ * em que esteve aberto (estimado pela % diária da corretora, ou o valor que registaste). O "custo" é a margem e o
+ * "valor" é margem + lucro — o que a posição vale na conta. A exposição é o valor total do contrato.
+ */
+export function cfdMetrics(p, cur = disp(), now = Date.now()) {
+  const u = qty(p), margin = pCost(p), pi = priceInfo(p), side = p.side === 'sell' ? -1 : 1;
+  const open = cfdOpen(p), qc = pi.cur;
+  const exposure = conv(u * pi.price, qc, p.currency);
+  const swapDaily = exposure * Math.max(0, +p.swapPct || 0) / 100;
+  const swap = Number.isFinite(p.swapPaid) ? p.swapPaid
+    : (p.lots ?? []).reduce((s, l) => s + conv(l.shares * pi.price, qc, p.currency) * Math.max(0, +p.swapPct || 0) / 100 * nightsSince(l.date, now), 0);
+  const plPos = conv(side * (pi.price - open) * u, qc, p.currency) - swap;
+  const valPos = margin + plPos, plp = margin > 0 ? (plPos / margin) * 100 : 0;
+  const invD = conv(margin, p.currency, cur), valD = conv(valPos, p.currency, cur), plD = valD - invD;
+  const dayD = pi.dayPct != null ? conv(side * u * (pi.price - pi.price / (1 + pi.dayPct / 100)), qc, cur) : 0;
+  const dayAt = pi.dayPct == null ? null : p.quoteSymbol ? dayMoveAt(p.quoteSymbol) : pi.ts || now;
+  return {
+    u, cost: margin, avg: open, live: pi.live, ts: pi.ts, nativePrice: pi.price, nativeCur: qc,
+    valPos, plPos, plp, invD, valD, plD, dayPct: pi.dayPct == null ? null : side * pi.dayPct, dayD, dayAt,
+    dayToday: dayAt != null && sameDay(dayAt, now),
+    cfd: { side: side > 0 ? 'buy' : 'sell', open, exposure, leverage: +p.leverage || null, swap, swapDaily, estimated: !Number.isFinite(p.swapPaid) },
+  };
+}
+
 /**
  * Métricas de uma posição aberta. Os valores "Pos" estão na moeda da conta;
  * os "D" na moeda de visualização (simples conversão dos primeiros, sem taxas extra).
  */
 export function metrics(p, cur = disp()) {
+  if (p.kind === 'cfd') return cfdMetrics(p, cur);
   const u = qty(p), cost = pCost(p), pi = priceInfo(p);
   const fee = pi.cur !== p.currency ? feeFor(p.platform) : 0; // a XTB cobra a taxa ao converter na venda
   const valPos = conv(u * pi.price, pi.cur, p.currency) * (1 - fee);
@@ -97,7 +151,7 @@ export function agg(cur = disp()) {
     const m = metrics(p, cur);
     inv += m.invD; val += m.valD;
     if (m.dayToday) dayChange += m.dayD;
-    if (p.kind === 'crypto') cryptoV += m.valD; else stockV += m.valD;
+    if (p.kind === 'crypto' || (p.kind === 'cfd' && p.coingeckoId)) cryptoV += m.valD; else stockV += m.valD;
   }
   let cashV = 0;
   for (const c of state.cash) cashV += conv(cashBal(c), c.currency, cur);

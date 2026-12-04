@@ -19,7 +19,7 @@ function suffixCountry(y) {
 
 /** Setor e país automáticos (da base local, das correções manuais da base ou da bolsa). */
 export function autoClass(p) {
-  if (p.kind === 'crypto') return { sector: CRYPTO, country: CRYPTO };
+  if (p.kind === 'crypto' || (p.kind === 'cfd' && p.coingeckoId)) return { sector: CRYPTO, country: CRYPTO };
   const y = p.quoteSymbol;
   const s = y ? byQuote(y) : null;
   const [ovSector, ovCountry] = (y && OVERRIDES[y]) || [];
@@ -43,7 +43,7 @@ export function classify(p) {
 
 /** Moeda a que o valor da posição está exposto: a de cotação (cripto à parte). */
 export function exposureCurrency(p) {
-  if (p.kind === 'crypto') return CRYPTO;
+  if (p.kind === 'crypto' || (p.kind === 'cfd' && p.coingeckoId)) return CRYPTO;
   const pi = priceInfo(p);
   return pi.live ? pi.cur : p.quoteCur || p.currency;
 }
