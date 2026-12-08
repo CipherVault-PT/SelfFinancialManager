@@ -691,3 +691,14 @@ a.btn{text-decoration:none}
 .chip.cfdchip{background:rgba(242,166,90,.14);color:#F2A65A;border-color:rgba(242,166,90,.35)}
 .plp small{font-family:var(--body);font-size:10.5px}
 
+
+/* --- assistente IA --- */
+.aifill{background:var(--brass-dim);border:1px solid var(--line-2);border-radius:12px;padding:10px 12px;margin:0 0 14px;font-size:12.5px;line-height:1.5;color:var(--muted)}
+.aifill b{color:var(--text)}
+.aifill>div{margin-top:4px}
+.aifill.warnbox{color:var(--brass-2)}
+.ai-pick{cursor:pointer;justify-content:center}
+.ai-status{min-height:1em}
+.ai-status.err{color:var(--down)}
+.ai-alt{margin-top:10px;justify-content:center}
+.guide-step .lnk{float:none}

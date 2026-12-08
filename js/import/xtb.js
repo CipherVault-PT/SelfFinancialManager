@@ -114,6 +114,12 @@ const MARKETS_CFD = {
   GOLD: ['GC=F', 'USD', 'Ouro', 20], SILVER: ['SI=F', 'USD', 'Prata', 10], 'OIL.WTI': ['CL=F', 'USD', 'Petróleo WTI', 10],
   OIL: ['BZ=F', 'USD', 'Petróleo Brent', 10], NATGAS: ['NG=F', 'USD', 'Gás natural', 10],
 };
+/** Criptomoeda conhecida pelo símbolo (BTC, ETH…): { coin, symbol, name }. */
+export function coinBySymbol(symbol) {
+  const s = String(symbol ?? '').trim().toUpperCase();
+  const c = Object.values(COINS).find(x => x[1] === s);
+  return c ? { coin: c[0], symbol: c[1], name: c[2] } : null;
+}
 const FX = new Set(['EUR', 'USD', 'GBP', 'JPY', 'CHF', 'AUD', 'CAD', 'NZD', 'NOK', 'SEK', 'DKK', 'PLN', 'CZK', 'HUF', 'TRY', 'MXN', 'ZAR', 'SGD', 'HKD', 'CNH']);
 const LEVERAGES = [1, 2, 5, 10, 20, 30, 50, 100, 200, 500];
 const SIZES = [0.001, 0.01, 0.1, 1, 2, 5, 10, 20, 25, 50, 100, 1000, 10_000, 100_000];

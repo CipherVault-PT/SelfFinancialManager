@@ -33,11 +33,14 @@ function pickedHtml(name, sub, thumb) {
 
 /* ---------- nova posição ---------- */
 
-/** Nova posição; `preset` ({ kind, coin | stock, watchId }) vem da lista "A seguir". */
+/**
+ * Nova posição. `preset` vem da lista "A seguir" ({ kind, coin | stock, watchId }) ou de um print lido pela IA
+ * ({ kind, coin | stock | search, account, platform, date, fill }).
+ */
 export function modalAdd(preset = null) {
-  if (typeof preset !== 'object') preset = null;
+  if (!preset || typeof preset !== 'object' || preset.nodeType) preset = null;
   const draft = {
-    kind: preset?.kind ?? 'crypto', currency: preset?.kind === 'stock' ? 'EUR' : (preset?.currency ?? 'EUR'),
+    kind: preset?.kind ?? 'crypto', currency: preset?.account ?? (preset?.kind === 'stock' ? 'EUR' : (preset?.currency ?? 'EUR')),
     coin: preset?.coin ?? null, stock: preset?.stock ?? null, manual: false, quote: null, quoteToken: 0,
   };
 
@@ -45,13 +48,14 @@ export function modalAdd(preset = null) {
     <div class="field"><label>Tipo de ativo</label><div class="mseg" id="dKind">
       <button type="button" data-k="crypto" class="${draft.kind === 'crypto' ? 'on' : ''}">Cripto</button><button type="button" data-k="stock" class="${draft.kind === 'stock' ? 'on' : ''}">Ação / ETF</button><button type="button" data-k="cfd">CFD</button></div></div>
     <div id="assetArea"></div>
-    <div class="field"><label for="dPlat">Plataforma</label><select class="inp" id="dPlat">${platformOptions('Revolut')}</select></div>
+    <div class="field"><label for="dPlat">Plataforma</label><select class="inp" id="dPlat">${platformOptions(preset?.platform ?? 'Revolut')}</select></div>
     <div class="field"><label>Moeda da conta <span class="sublbl">o dinheiro que usaste</span></label><div id="curArea"></div></div>
     <div id="amtArea"></div>
     <div class="preview" id="dPrev" hidden></div>
     <div id="dCash"></div>
-    <div class="field"><label for="dDate">Data de entrada</label><input class="inp" id="dDate" type="date" max="${todayISO()}" value="${todayISO()}"></div>
-    <button type="button" class="btn pri wide" id="dSave">Adicionar posição</button>`);
+    <div class="field"><label for="dDate">Data de entrada</label><input class="inp" id="dDate" type="date" max="${todayISO()}" value="${esc(preset?.date ?? todayISO())}"></div>
+    <button type="button" class="btn pri wide" id="dSave">Adicionar posição</button>
+    ${preset ? '' : '<button type="button" class="btn ghost wide ai-alt" data-action="ai">🤖 Tens o print? Regista com a IA</button>'}`);
 
   const form = lotForm($('#amtArea'), {
     kind: () => draft.kind,
@@ -187,7 +191,10 @@ export function modalAdd(preset = null) {
   pick = cashPicker($('#dCash'), {
     mode: 'buy', platform: () => $('#dPlat').value, currency: () => draft.currency, amount: () => form.read().cost,
   });
+  if (preset?.fill) form.fill(preset.fill);
   if (draft.stock) loadQuote(draft.stock);
+  const search = !draft.coin && !draft.stock && preset?.search && ($('#dSearch') || $('#sSearch'));
+  if (search) { search.value = preset.search; search.dispatchEvent(new Event('input')); }
 
   function save() {
     const d = form.read();
@@ -231,16 +238,18 @@ export function modalAdd(preset = null) {
 
 /* ---------- reforçar ---------- */
 
-export function modalReinforce(id) {
+/** Reforço; `fill` traz os valores de um print lido pela IA. */
+export function modalReinforce(id, fill = null) {
   const p = findPos(id);
   if (!p) return;
+  if (fill?.nodeType) fill = null;
   const cur = p.currency, unit = p.kind === 'crypto' ? 'unidades' : 'ações';
   openModal(`${header(`Reforçar ${esc(p.name)}`)}
     <p class="mlead">Nova compra em <b>${esc(sym(cur))}</b>. Soma às entradas e recalcula o preço médio.</p>
     <div id="rAmt"></div>
     <div class="preview" id="rPrev" hidden></div>
     <div id="rCash"></div>
-    <div class="field"><label for="rDate">Data</label><input class="inp" id="rDate" type="date" max="${todayISO()}" value="${todayISO()}"></div>
+    <div class="field"><label for="rDate">Data</label><input class="inp" id="rDate" type="date" max="${todayISO()}" value="${esc(fill?.date ?? todayISO())}"></div>
     <button type="button" class="btn pri wide" id="rDo">Adicionar entrada</button>`);
 
   const form = lotForm($('#rAmt'), {
@@ -265,7 +274,8 @@ export function modalReinforce(id) {
 
   pick = cashPicker($('#rCash'), { mode: 'buy', platform: () => p.platform, currency: () => cur, amount: () => form.read().cost });
   const live = metrics(p);
-  if (live.live) form.prefillPrice(live.nativePrice, live.nativeCur);
+  if (fill) form.fill(fill);
+  else if (live.live) form.prefillPrice(live.nativePrice, live.nativeCur);
 
   $('#rDo').onclick = () => {
     const v = form.read();
@@ -283,10 +293,12 @@ export function modalReinforce(id) {
 
 const FULL_EPS = 1e-9;
 
-export function modalClose(id) {
+/** Venda; `fill` ({ qty, price, date, received, rate }) traz os valores de um print lido pela IA. */
+export function modalClose(id, fill = null) {
   const p = findPos(id);
   if (!p) return;
-  if (p.kind === 'cfd') { modalCfdClose(id); return; }
+  if (fill?.nodeType) fill = null;
+  if (p.kind === 'cfd') { modalCfdClose(id, fill); return; }
   const m = metrics(p), exCur = m.nativeCur, cross = exCur !== p.currency;
   const csym = sym(p.currency), fee = feeFor(p.platform);
   const unit = p.kind === 'crypto' ? 'unidades' : 'ações';
@@ -370,7 +382,19 @@ export function modalClose(id) {
     for (const b of $('#cQtyQuick').children) b.classList.remove('on');
   });
   $('#cForm').oninput = update;
+  if (cross && fill?.received > 0) adj = 'recv';
+  else if (cross && fill?.rate > 0) adj = 'rate';
   renderAdj();
+  if (fill) {
+    if (fill.qty > 0) {
+      $('#cQty').value = inputNum(Math.min(fill.qty, m.u), 8);
+      for (const b of $('#cQtyQuick').children) b.classList.toggle('on', fill.qty >= m.u * (1 - FULL_EPS) && b.dataset.q === '1');
+    }
+    if (fill.price > 0) $('#cExit').value = inputNum(fill.price);
+    if (fill.date) $('#cDate').value = fill.date;
+    if ($('#cRecv') && fill.received > 0) $('#cRecv').value = inputNum(fill.received);
+    if ($('#cRate') && fill.rate > 0) $('#cRate').value = inputNum(fill.rate, 6);
+  }
   pick = cashPicker($('#cCash'), { mode: 'sale', platform: () => p.platform, currency: () => p.currency, amount: () => proceeds(sellQty()) });
   update();
 

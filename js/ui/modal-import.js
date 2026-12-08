@@ -67,7 +67,7 @@ async function readStatement(f) {
 }
 
 /** Moedas que já tens na app (símbolo → id da CoinGecko), para o extrato cair nas mesmas posições. */
-function knownCoins() {
+export function knownCoins() {
   const out = {};
   for (const p of [...state.positions, ...state.closed, ...state.watchlist]) {
     if (p.kind === 'crypto' && p.coingeckoId && p.symbol) out[String(p.symbol).toUpperCase()] ??= { id: p.coingeckoId, name: p.name, thumb: p.thumb };

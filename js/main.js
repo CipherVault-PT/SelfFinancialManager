@@ -12,6 +12,7 @@ import { applyAccent } from './ui/theme.js';
 import { initBackground } from './ui/background.js';
 import { modalAdd, modalReinforce, modalClose, modalStockPrice, deletePosition, undoSale } from './ui/modal-position.js';
 import { modalCfd } from './ui/modal-cfd.js';
+import { modalAi, takeIncoming, handleIncoming } from './ui/ai.js';
 import { modalAlert, notifyAlerts } from './ui/modal-alert.js';
 import { modalCash } from './ui/modal-cash.js';
 import { modalSettings, configureSettings } from './ui/modal-settings.js';
@@ -31,7 +32,15 @@ import { num } from './format.js';
 load();
 state.settings.accent = applyAccent(state.settings.accent);
 save();
-initLock({ onUnlock: () => { refresh(); if (sync.conflict) showConflict(); } });
+
+// operação vinda de uma IA (link "#ia?…") ou de uma partilha para a app: abre depois de desbloquear
+let incoming = takeIncoming();
+const deliver = () => {
+  const job = incoming;
+  incoming = null;
+  job?.then(handleIncoming).catch(() => {});
+};
+initLock({ onUnlock: () => { refresh(); if (sync.conflict) showConflict(); deliver(); } });
 
 const background = initBackground($('#aurC'), () => state.settings.bgStyle);
 
@@ -68,6 +77,7 @@ const ACTIONS = {
   add: modalAdd,
   cash: modalCash,
   import: () => modalImport(),
+  ai: () => modalAi(),
   settings: modalSettings,
   refresh: manualRefresh,
   markets: modalMarkets,
@@ -82,8 +92,8 @@ const ACTIONS = {
   'journal-period': (_, el) => { ui.journalPeriod = el.dataset.p; renderView(); },
   'modal-close': closeModal,
   'go-positions': () => switchTab('posicoes'),
-  reinforce: modalReinforce,
-  close: modalClose,
+  reinforce: id => modalReinforce(id),
+  close: id => modalClose(id),
   alert: modalAlert,
   price: modalStockPrice,
   'cfd-edit': id => modalCfd(id),
@@ -198,3 +208,9 @@ initSync({
 });
 initPWA();
 if (hasData()) requestPersistence();
+if (!isLocked()) deliver();
+addEventListener('hashchange', () => {
+  if (!location.hash.startsWith('#ia?')) return;
+  incoming = takeIncoming();
+  if (!isLocked()) deliver();
+});

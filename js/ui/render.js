@@ -241,7 +241,7 @@ function viewPositions(a = agg()) {
     ['Investido', money(a.inv, d), plural(state.positions.length, 'posição', 'posições')],
     ['Valor atual', money(a.val, d), signed(a.unreal, money(a.unreal, d)), upDown(a.unreal)],
     ['Fundo / Cash', money(a.cashV, d), state.cash.length ? `${plural(state.cash.length, 'conta', 'contas')} ›` : 'adicionar ›', '', 'cash'],
-  ])}${plansBanner()}<div class="sh"><h3>Posições abertas</h3><div class="sh-r"><button class="btn ghost" data-action="import" title="Importar extrato da corretora">📄 Extrato</button></div></div>
+  ])}${plansBanner()}<div class="sh"><h3>Posições abertas</h3><div class="sh-r"><button class="btn ghost" data-action="ai" title="Registar a partir de um print, com IA">🤖 Print</button><button class="btn ghost" data-action="import" title="Importar extrato da corretora">📄 Extrato</button></div></div>
     <div class="plist">${state.positions.map(p => (p.kind === 'cfd' ? cfdCard(p) : positionCard(p))).join('')}</div>`;
 }
 

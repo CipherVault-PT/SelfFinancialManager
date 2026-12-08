@@ -1,0 +1,103 @@
+import { FIELDS, RULES, normalize, parseTickets } from './ticket.js';
+import { todayISO } from '../format.js';
+
+/*
+ * Leitura de prints pelo Gemini (Google AI Studio, plano grátis). A chave fica só neste dispositivo:
+ * fora do estado da app, por isso não vai para backups nem para a sincronização.
+ */
+
+const KEY = 'aurora_ai_gemini', MODEL = 'aurora_ai_model';
+export const DEFAULT_MODEL = 'gemini-flash-latest';
+const API = 'https://generativelanguage.googleapis.com/v1beta/models';
+
+const read = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
+const write = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* sem armazenamento */ } };
+export const geminiKey = () => read(KEY);
+export const setGeminiKey = k => write(KEY, String(k ?? '').trim());
+export const geminiModel = () => read(MODEL) || DEFAULT_MODEL;
+export const setGeminiModel = m => write(MODEL, String(m ?? '').trim() === DEFAULT_MODEL ? '' : String(m ?? '').trim());
+
+const S = { type: 'STRING' }, N = { type: 'NUMBER' };
+const SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    operacoes: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          op: { type: 'STRING', enum: ['abrir', 'fechar'] }, tipo: { type: 'STRING', enum: ['acao', 'cripto', 'cfd'] },
+          nome: S, simbolo: S, isin: S, qtd: N, preco: N, moeda: S, total: N, conta: S, cambio: N, taxas: N, data: S, corretora: S,
+          lado: { type: 'STRING', enum: ['compra', 'venda'] }, alav: N, margem: N, swap: N, swappago: N, spread: N, resultado: N, nota: S,
+        },
+        required: ['op', 'tipo'],
+      },
+    },
+    falta: S,
+  },
+  required: ['operacoes'],
+};
+
+export const geminiPrompt = today => `Lês prints de corretoras (XTB, Revolut, Trade Republic…) e tiras deles as operações — compras, vendas, aberturas e fechos de CFD — para a app Aurora Investments.
+
+Campos de cada operação:
+${FIELDS}
+
+${RULES}
+Hoje é ${today}; se o print não mostrar o ano, usa o mais recente que não fique no futuro.
+Se a imagem não mostrar nenhuma operação, devolve "operacoes" vazio e diz em "falta" o que viste. Se faltar algo importante, diz em "falta".`;
+
+/** Corpo do pedido generateContent: a imagem e o esquema JSON da resposta. */
+export function geminiBody(data, mime, today = todayISO()) {
+  return {
+    systemInstruction: { parts: [{ text: geminiPrompt(today) }] },
+    contents: [{ role: 'user', parts: [{ inlineData: { mimeType: mime, data } }, { text: 'Extrai as operações deste print.' }] }],
+    generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA },
+  };
+}
+
+/** Mensagem legível para um erro da API. */
+export function geminiError(status, body, model = DEFAULT_MODEL) {
+  const msg = String(body?.error?.message ?? ''), reason = JSON.stringify(body?.error?.details ?? '');
+  if (/API_KEY_INVALID|API key not valid/i.test(msg + reason)) return 'A chave do Gemini não é válida — copia-a outra vez do Google AI Studio.';
+  if (status === 429) return 'Chegaste ao limite grátis do Gemini por agora. Tenta mais tarde ou usa a tua app de IA.';
+  if (status === 404) return `O modelo "${model}" não existe ou já não está disponível — muda-o nas opções do Gemini.`;
+  if (status === 403) return 'Esta chave não tem acesso ao Gemini. Cria uma no Google AI Studio.';
+  if (status === 400 && /location|region|country/i.test(msg)) return 'O Gemini grátis não está disponível nesta região.';
+  if (status >= 500) return 'O Gemini está com problemas — tenta daqui a pouco.';
+  return `O Gemini devolveu um erro (${status})${msg ? `: ${msg.slice(0, 140)}` : ''}.`;
+}
+
+/** Resposta do Gemini → operações normalizadas e o aviso do que faltou. */
+export function parseGemini(d, today = todayISO()) {
+  const txt = (d?.candidates?.[0]?.content?.parts ?? []).map(p => p.text ?? '').join('').trim();
+  if (!txt) {
+    throw new Error(d?.promptFeedback?.blockReason || d?.candidates?.[0]?.finishReason === 'SAFETY'
+      ? 'O Gemini recusou ler esta imagem.' : 'O Gemini não devolveu nada — tenta outra vez.');
+  }
+  let j = null;
+  try { j = JSON.parse(txt); } catch { return { tickets: parseTickets(txt, today), missing: '' }; }
+  const list = Array.isArray(j) ? j : j?.operacoes ?? [];
+  return { tickets: list.map(o => normalize(o, today)).filter(Boolean), missing: String(j?.falta ?? '').slice(0, 300) };
+}
+
+/** Lê um print (base64) e devolve { tickets, missing }. */
+export async function readPrint(data, mime, { key = geminiKey(), model = geminiModel(), today = todayISO(), timeout = 90_000, fetchImpl = fetch } = {}) {
+  if (!key) throw new Error('Falta a chave do Gemini.');
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeout);
+  let res, body;
+  try {
+    res = await fetchImpl(`${API}/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST', signal: ctl.signal,
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify(geminiBody(data, mime, today)),
+    });
+    body = await res.json().catch(() => null);
+  } catch (e) {
+    throw new Error(e?.name === 'AbortError' ? 'O Gemini demorou demasiado — tenta outra vez.' : 'Sem ligação ao Gemini — confirma a internet.');
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res.ok) throw new Error(geminiError(res.status, body, model));
+  return parseGemini(body, today);
+}

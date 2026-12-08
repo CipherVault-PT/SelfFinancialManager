@@ -27,10 +27,17 @@ export function openModal(html, { wide = false } = {}) {
   }
 }
 
+let afterClose = null;
+/** Corre `fn` uma vez, quando o modal aberto se fechar (gravado ou cancelado). */
+export const onNextClose = fn => { afterClose = fn; };
+
 export function closeModal() {
   ov().classList.remove('on');
   ov().setAttribute('aria-hidden', 'true');
   lastFocus?.focus?.({ preventScroll: true });
+  const fn = afterClose;
+  afterClose = null;
+  fn?.();
 }
 
 /** Ativa os botões de um grupo segmentado e devolve o valor escolhido via callback. */

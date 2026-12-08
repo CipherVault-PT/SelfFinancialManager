@@ -108,7 +108,21 @@ export function lotForm(root, ctx) {
     ctx.onChange();
   }
 
+  /** Preenche a compra com valores lidos de um print: com o custo pago fica exato. */
+  function fill({ shares, priceQ, priceCur, cost, rate, entry, amount } = {}) {
+    if (ctx.kind() === 'stock') {
+      if (priceCur) s.priceCur = priceCur;
+      s.adjust = cost > 0 ? 'cost' : rate > 0 ? 'rate' : 'auto';
+    } else {
+      s.mode = shares > 0 && cost > 0 ? 'cost' : 'amount';
+    }
+    render();
+    const put = (id, v) => { const el = $(`#${id}`, root); if (el && v > 0) el.value = String(+v.toPrecision(10)).replace('.', ','); };
+    put('lfShares', shares); put('lfPQ', priceQ); put('lfCost', cost); put('lfRate', rate); put('lfEntry', entry); put('lfAmt', amount);
+    ctx.onChange();
+  }
+
   root.addEventListener('input', () => ctx.onChange());
   render();
-  return { read, render, renderAdj, prefillPrice, state: s };
+  return { read, render, renderAdj, prefillPrice, fill, state: s };
 }

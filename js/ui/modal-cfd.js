@@ -21,19 +21,20 @@ const ACCOUNT = 'EUR';
  * Novo CFD (ou editar um): ativo (cripto ou ação/índice), direção, volume, preço de abertura, alavancagem, margem,
  * swap por noite e spread. A margem pode sair do saldo da corretora registado em Fundo / Cash.
  */
-export function modalCfd(editId = null) {
+export function modalCfd(editId = null, fill = null) {
   const p0 = editId ? state.positions.find(x => x.id === editId && x.kind === 'cfd') : null;
   if (editId && !p0) return;
+  const f = p0 || !fill || fill.nodeType ? null : fill; // valores de um print lido pela IA
   // um CFD importado (com vários lotes ou ligado ao extrato) só muda nos campos que o extrato não traz
   const lotsLocked = !!p0 && (p0.lots.length !== 1 || !!p0.lots[0].src);
   const d = {
-    under: p0 && !p0.coingeckoId && p0.quoteSymbol ? 'stock' : 'crypto',
-    coin: p0?.coingeckoId ? { id: p0.coingeckoId, name: p0.name, symbol: p0.symbol || '', thumb: p0.thumb } : null,
-    stock: p0 && !p0.coingeckoId && p0.quoteSymbol ? { n: p0.name, t: p0.symbol, y: p0.quoteSymbol, c: p0.quoteCur } : null,
-    side: p0?.side ?? 'buy', qc: p0?.quoteCur ?? 'USD', marginTouched: !!p0, token: 0, swapUnit: 'eur',
+    under: f ? (f.stock ? 'stock' : 'crypto') : p0 && !p0.coingeckoId && p0.quoteSymbol ? 'stock' : 'crypto',
+    coin: f ? f.coin ?? null : p0?.coingeckoId ? { id: p0.coingeckoId, name: p0.name, symbol: p0.symbol || '', thumb: p0.thumb } : null,
+    stock: f ? f.stock ?? null : p0 && !p0.coingeckoId && p0.quoteSymbol ? { n: p0.name, t: p0.symbol, y: p0.quoteSymbol, c: p0.quoteCur } : null,
+    side: f?.side ?? p0?.side ?? 'buy', qc: f?.qc ?? p0?.quoteCur ?? 'USD', marginTouched: !!p0 || f?.margin > 0, token: 0, swapUnit: 'eur',
   };
-  const lev0 = p0?.leverage ?? 2, open0 = p0 ? cfdOpen(p0) : 0, vol0 = p0 ? qty(p0) : 0;
-  const swap0 = p0?.swapPct > 0 ? Math.round(conv(vol0 * open0, d.qc, ACCOUNT) * p0.swapPct) / 100 : 0;
+  const lev0 = f?.lev ?? p0?.leverage ?? 2, open0 = p0 ? cfdOpen(p0) : f?.px ?? 0, vol0 = p0 ? qty(p0) : f?.vol ?? 0;
+  const swap0 = p0?.swapPct > 0 ? Math.round(conv(vol0 * open0, d.qc, ACCOUNT) * p0.swapPct) / 100 : f?.swap > 0 ? f.swap : 0;
   const levs = LEVERAGE.includes(lev0) ? LEVERAGE : [...LEVERAGE, lev0].sort((a, b) => a - b);
   const dis = lotsLocked ? ' disabled' : '';
   openModal(`${header(p0 ? `Editar CFD · ${esc(p0.name)}` : 'Novo CFD')}
@@ -43,22 +44,22 @@ export function modalCfd(editId = null) {
     <div id="cAsset"></div>
     <div class="field"><label>Direção</label><div class="mseg" id="cSide"><button type="button" data-s="buy"${d.side === 'buy' ? ' class="on"' : ''}>▲ Compra</button><button type="button" data-s="sell"${d.side === 'sell' ? ' class="on"' : ''}>▼ Venda</button></div></div>
     <div class="row2">
-      <div class="field"><label for="cVol">Volume <span class="sublbl">unidades</span></label><input class="inp mono" id="cVol" inputmode="decimal" autocomplete="off" placeholder="ex: 0,5"${p0 ? ` value="${inputNum(vol0)}"` : ''}${dis}></div>
-      <div class="field"><label for="cPrice">Preço de abertura <span class="sublbl" id="cCur">${sym(d.qc)}</span></label><input class="inp mono" id="cPrice" inputmode="decimal" autocomplete="off"${p0 ? ` value="${inputNum(open0)}"` : ''}${dis}></div>
+      <div class="field"><label for="cVol">Volume <span class="sublbl">unidades</span></label><input class="inp mono" id="cVol" inputmode="decimal" autocomplete="off" placeholder="ex: 0,5"${vol0 > 0 ? ` value="${inputNum(vol0)}"` : ''}${dis}></div>
+      <div class="field"><label for="cPrice">Preço de abertura <span class="sublbl" id="cCur">${sym(d.qc)}</span></label><input class="inp mono" id="cPrice" inputmode="decimal" autocomplete="off"${open0 > 0 ? ` value="${inputNum(open0)}"` : ''}${dis}></div>
     </div>
     <div class="row2">
       <div class="field"><label for="cLev">Alavancagem</label><select class="inp" id="cLev">${levs.map(l => `<option value="${l}"${l === lev0 ? ' selected' : ''}>1:${l}</option>`).join('')}</select></div>
-      <div class="field"><label for="cMargin">Margem <span class="sublbl">${sym(ACCOUNT)} · a da corretora</span></label><input class="inp mono" id="cMargin" inputmode="decimal" autocomplete="off"${p0 ? ` value="${inputNum(pCost(p0))}"` : ''}${dis}></div>
+      <div class="field"><label for="cMargin">Margem <span class="sublbl">${sym(ACCOUNT)} · a da corretora</span></label><input class="inp mono" id="cMargin" inputmode="decimal" autocomplete="off"${p0 ? ` value="${inputNum(pCost(p0))}"` : f?.margin > 0 ? ` value="${inputNum(f.margin)}"` : ''}${dis}></div>
     </div>
     <div class="field"><label for="cSwap">Swap por noite <span class="sublbl">opcional · o que a corretora cobra</span></label>
       <div class="inunit"><input class="inp mono" id="cSwap" inputmode="decimal" autocomplete="off" placeholder="ex: 3,40"${swap0 > 0 ? ` value="${inputNum(swap0)}"` : ''}>
         <div class="mseg" id="cSwapU"><button type="button" data-w="eur" class="on">${sym(ACCOUNT)}</button><button type="button" data-w="pct">%</button></div></div></div>
     <div class="field"><label for="cSpread">Spread <span class="sublbl"><span id="cSpCur">${sym(d.qc)}</span> · opcional · preço de Compra − Venda</span></label>
-      <input class="inp mono" id="cSpread" inputmode="decimal" autocomplete="off" placeholder="ex: 5,18"${p0?.spread > 0 ? ` value="${inputNum(p0.spread)}"` : ''}>
+      <input class="inp mono" id="cSpread" inputmode="decimal" autocomplete="off" placeholder="ex: 5,18"${(p0 ?? f)?.spread > 0 ? ` value="${inputNum((p0 ?? f).spread)}"` : ''}>
       <div class="curhint">Com ele, a app avalia o CFD pelo preço a que a corretora o fecha (o de Venda numa compra), como a XTB.</div></div>
     <div class="row2">
-      <div class="field"><label for="cPlat">Plataforma</label><select class="inp" id="cPlat"${p0 ? ' disabled' : ''}>${platformOptions(p0?.platform ?? 'XTB')}</select></div>
-      <div class="field"><label for="cDate">Data de abertura</label><input class="inp" id="cDate" type="date" max="${todayISO()}" value="${esc(p0?.lots[0]?.date ?? todayISO())}"${dis}></div>
+      <div class="field"><label for="cPlat">Plataforma</label><select class="inp" id="cPlat"${p0 ? ' disabled' : ''}>${platformOptions(p0?.platform ?? f?.platform ?? 'XTB')}</select></div>
+      <div class="field"><label for="cDate">Data de abertura</label><input class="inp" id="cDate" type="date" max="${todayISO()}" value="${esc(p0?.lots[0]?.date ?? f?.date ?? todayISO())}"${dis}></div>
     </div>
     ${p0 ? '' : '<div id="cCash"></div>'}
     <div class="preview" id="cPrev" hidden></div>
@@ -144,6 +145,7 @@ export function modalCfd(editId = null) {
   $('#cPlat').onchange = () => pick?.render();
   $('#cMargin').oninput = () => { d.marginTouched = $('#cMargin').value.trim() !== ''; preview(); };
   renderAsset();
+  autoMargin();
   preview();
 
   $('#cSave').onclick = () => {
@@ -190,18 +192,19 @@ export function modalCfd(editId = null) {
 }
 
 /** Fecha um CFD: preço de fecho e swap pago; o resultado vai para o Histórico (a margem volta à conta). */
-export function modalCfdClose(id) {
+export function modalCfdClose(id, fill = null) {
   const p = state.positions.find(x => x.id === id);
   if (!p || p.kind !== 'cfd') return;
+  const f = fill?.nodeType ? null : fill;
   const m = metrics(p), c = m.cfd, qc = m.nativeCur, cur = p.currency, u = qty(p), margin = pCost(p);
   const side = c.side === 'sell' ? -1 : 1, open = cfdOpen(p);
   openModal(`${header(`Fechar CFD · ${esc(p.name)}`)}
     <p class="mlead">${c.side === 'buy' ? 'Compra' : 'Venda'} de ${units(u)} ${esc(p.symbol || '')} aberta a <b>${price(open, qc)}</b>, com ${money(margin, cur)} de margem.</p>
     <div class="row2">
-      <div class="field"><label for="xPrice">Preço de fecho <span class="sublbl">${sym(qc)}</span></label><input class="inp mono" id="xPrice" inputmode="decimal" autocomplete="off" value="${inputNum(m.nativePrice)}" data-autofocus></div>
-      <div class="field"><label for="xSwap">Swap pago <span class="sublbl">${sym(cur)} · vê na corretora</span></label><input class="inp mono" id="xSwap" inputmode="decimal" autocomplete="off" value="${inputNum(Math.round(c.swap * 100) / 100)}"></div>
+      <div class="field"><label for="xPrice">Preço de fecho <span class="sublbl">${sym(qc)}</span></label><input class="inp mono" id="xPrice" inputmode="decimal" autocomplete="off" value="${inputNum(f?.price > 0 ? f.price : m.nativePrice)}" data-autofocus></div>
+      <div class="field"><label for="xSwap">Swap pago <span class="sublbl">${sym(cur)} · vê na corretora</span></label><input class="inp mono" id="xSwap" inputmode="decimal" autocomplete="off" value="${inputNum(f?.swap > 0 ? f.swap : Math.round(c.swap * 100) / 100)}"></div>
     </div>
-    <div class="field"><label for="xDate">Data de fecho</label><input class="inp" id="xDate" type="date" max="${todayISO()}" value="${todayISO()}"></div>
+    <div class="field"><label for="xDate">Data de fecho</label><input class="inp" id="xDate" type="date" max="${todayISO()}" value="${esc(f?.date ?? todayISO())}"></div>
     <div id="xCash"></div>
     <div class="preview" id="xPrev"></div>
     <button type="button" class="btn pri wide" id="xDo">Fechar posição</button>`);
