@@ -2,13 +2,26 @@ export const $ = (s, root = document) => root.querySelector(s);
 export const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 
 let toastTimer;
+const hideToast = () => $('#toast').classList.remove('on', 'act');
 export function toast(msg, isError = false) {
   const t = $('#toast');
   $('#toastTxt').textContent = msg;
   t.classList.toggle('err', isError);
+  t.classList.remove('act');
   t.classList.add('on');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('on'), msg.length > 70 ? 6000 : 2800);
+  toastTimer = setTimeout(hideToast, msg.length > 70 ? 6000 : 2800);
+}
+
+/** Junta um botão (ex.: "Desfazer") ao aviso que está a aparecer e deixa-o mais tempo no ecrã. */
+export function toastAction(label, fn) {
+  const t = $('#toast'), b = $('#toastAct');
+  if (!b) return;
+  b.textContent = label;
+  b.onclick = () => { hideToast(); fn(); };
+  t.classList.add('on', 'act');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, 8000);
 }
 
 const ov = () => $('#ov');

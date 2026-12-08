@@ -154,6 +154,38 @@ export function findOpen(t, positions) {
   return hits[0]?.p ?? null;
 }
 
+const near = (a, b, tol) => a > 0 && b > 0 && Math.abs(a - b) <= Math.max(a, b) * tol;
+
+/**
+ * Uma operação igual já registada: mesmo ativo e quantidade, e a data e o preço (ou o total) que o print mostrar.
+ * Nos CFDs o volume pode vir em lotes, por isso chega a mesma data e o mesmo preço.
+ * Devolve { item, date } ou null.
+ */
+export function findDuplicate(t, { positions = [], closed = [] } = {}) {
+  if (!t.data && !(t.preco > 0) && !(t.total > 0)) return null;
+  const same = p => findOpen(t, [p]) === p;
+  const exact = (price, cost, shares, cfd) => {
+    const byPrice = t.preco > 0 && price > 0 ? near(price, t.preco, 0.01) : null;
+    if (cfd) return !!t.data && byPrice === true;
+    if (!near(shares, t.qtd, 0.005)) return false;
+    if (byPrice !== null) return byPrice;
+    return t.total > 0 && cost > 0 ? near(cost, t.total, 0.01) : !!t.data;
+  };
+  if (t.op === 'fechar') {
+    for (const c of closed) {
+      if (!same(c) || (t.data && c.closedAt !== t.data)) continue;
+      if (exact(c.exitPrice, c.proceeds, qty(c), c.kind === 'cfd')) return { item: c, date: c.closedAt };
+    }
+    return null;
+  }
+  for (const p of [...positions, ...closed]) {
+    if (!same(p)) continue;
+    const l = p.lots.find(x => (!t.data || x.date === t.data) && exact(x.priceQ, x.cost, x.shares, p.kind === 'cfd'));
+    if (l) return { item: p, date: l.date };
+  }
+  return null;
+}
+
 /* ---------- o que se ensina à IA ---------- */
 
 export const FIELDS = `- op: abrir (compra / abertura) ou fechar (venda / fecho)
