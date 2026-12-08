@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { state } from '../js/store.js';
 import { toNum, toDate, toPlatform, normalize, parseTickets, ticketLink, findOpen, aiInstructions } from '../js/ai/ticket.js';
-import { geminiBody, parseGemini, readPrint, geminiError, cleanKey, pickFlash, checkGeminiKey, DEFAULT_MODEL } from '../js/ai/gemini.js';
+import { geminiBody, parseGemini, readPrint, geminiError, cleanKey, pickFlash, checkGeminiKey, DEFAULT_MODEL, LITE_MODEL } from '../js/ai/gemini.js';
 import { portfolioDigest } from '../js/ai/digest.js';
 import { reset, lot } from './helpers.js';
 
@@ -141,6 +141,48 @@ test('Gemini: chama a API com a chave no cabeçalho e traduz os erros', async ()
   await assert.rejects(readPrint('QUJD', 'image/png', { key: 'k'.repeat(30), fetchImpl: async () => { throw new TypeError('Failed to fetch'); } }), /Sem ligação/);
   await assert.rejects(readPrint('QUJD', 'image/png', { key: '' }), /Falta a chave/);
   assert.match(geminiError(503, null), /problemas/);
+});
+
+test('Gemini sobrecarregado: tenta outra vez sem o esquema e depois com o Flash-Lite', async () => {
+  const run = (statuses, model = 'modelo-zz') => {
+    const calls = [], said = [];
+    const p = readPrint('QUJD', 'image/png', {
+      key: 'k'.repeat(30), model, today: TODAY, wait: async () => {}, onRetry: m => said.push(m),
+      fetchImpl: async (url, init) => {
+        const status = statuses[calls.length] ?? 200;
+        calls.push({ model: url.split('/').pop().split(':')[0], schema: !!JSON.parse(init.body).generationConfig.responseSchema });
+        return status === 200
+          ? new Response(JSON.stringify(reply({ operacoes: [{ op: 'abrir', tipo: 'acao', simbolo: 'ZZD', qtd: 3 }] })))
+          : new Response(JSON.stringify({ error: { message: status === 429 ? 'Resource exhausted' : 'The model is overloaded.' } }), { status });
+      },
+    });
+    return { p, calls, said };
+  };
+
+  let r = run([503]);
+  assert.equal((await r.p).tickets[0].simbolo, 'ZZD');
+  assert.deepEqual(r.calls, [{ model: 'modelo-zz', schema: true }, { model: 'modelo-zz', schema: false }]);
+  assert.equal(r.said.length, 1);
+
+  r = run([500, 503]);
+  assert.equal((await r.p).tickets[0].simbolo, 'ZZD');
+  assert.deepEqual(r.calls.map(c => c.model), ['modelo-zz', 'modelo-zz', LITE_MODEL]);
+
+  r = run([429]);
+  assert.equal((await r.p).tickets[0].simbolo, 'ZZD');
+  assert.deepEqual(r.calls.map(c => c.model), ['modelo-zz', LITE_MODEL]);
+
+  r = run([503, 503, 503]);
+  await assert.rejects(r.p, /problemas \(503: The model is overloaded\.\)/);
+  assert.equal(r.calls.length, 3);
+
+  r = run([503, 503], LITE_MODEL);
+  await assert.rejects(r.p, /503/);
+  assert.equal(r.calls.length, 2, 'já no Flash-Lite: não repete');
+
+  r = run([400]);
+  await assert.rejects(r.p, /erro \(400\)/);
+  assert.equal(r.calls.length, 1, 'erros do pedido não se repetem');
 });
 
 test('chave colada: sem espaços nem caracteres invisíveis; com texto à volta fica só a chave', () => {

@@ -8,6 +8,7 @@ import { todayISO } from '../format.js';
 
 const KEY = 'aurora_ai_gemini', MODEL = 'aurora_ai_model';
 export const DEFAULT_MODEL = 'gemini-flash-latest';
+export const LITE_MODEL = 'gemini-flash-lite-latest';
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 
 const read = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
@@ -89,14 +90,15 @@ ${FIELDS}
 
 ${RULES}
 Hoje é ${today}; se o print não mostrar o ano, usa o mais recente que não fique no futuro.
-Se a imagem não mostrar nenhuma operação, devolve "operacoes" vazio e diz em "falta" o que viste. Se faltar algo importante, diz em "falta".`;
+Se a imagem não mostrar nenhuma operação, devolve "operacoes" vazio e diz em "falta" o que viste. Se faltar algo importante, diz em "falta".
+Responde só com JSON neste formato: {"operacoes":[{"op":"…","tipo":"…", e os outros campos que o print mostrar}],"falta":"…"}`;
 
-/** Corpo do pedido generateContent: a imagem e o esquema JSON da resposta. */
-export function geminiBody(data, mime, today = todayISO()) {
+/** Corpo do pedido generateContent: a imagem e, por omissão, o esquema JSON da resposta. */
+export function geminiBody(data, mime, today = todayISO(), { schema = true } = {}) {
   return {
     systemInstruction: { parts: [{ text: geminiPrompt(today) }] },
     contents: [{ role: 'user', parts: [{ inlineData: { mimeType: mime, data } }, { text: 'Extrai as operações deste print.' }] }],
-    generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA },
+    generationConfig: { responseMimeType: 'application/json', ...(schema && { responseSchema: SCHEMA }) },
   };
 }
 
@@ -108,7 +110,7 @@ export function geminiError(status, body, model = DEFAULT_MODEL) {
   if (status === 404) return `O modelo "${model}" não existe ou já não está disponível — muda-o nas opções do Gemini.`;
   if (status === 403) return 'Esta chave não tem acesso ao Gemini. Cria uma no Google AI Studio.';
   if (status === 400 && /location|region|country/i.test(msg)) return 'O Gemini grátis não está disponível nesta região.';
-  if (status >= 500) return 'O Gemini está com problemas — tenta daqui a pouco.';
+  if (status >= 500) return `O Gemini está com problemas (${status}${msg ? `: ${msg.slice(0, 100)}` : ''}) — tenta daqui a pouco ou usa a tua app de IA.`;
   return `O Gemini devolveu um erro (${status})${msg ? `: ${msg.slice(0, 140)}` : ''}.`;
 }
 
@@ -125,23 +127,44 @@ export function parseGemini(d, today = todayISO()) {
   return { tickets: list.map(o => normalize(o, today)).filter(Boolean), missing: String(j?.falta ?? '').slice(0, 300) };
 }
 
-/** Lê um print (base64) e devolve { tickets, missing }. */
-export async function readPrint(data, mime, { key = geminiKey(), model = geminiModel(), today = todayISO(), timeout = 90_000, fetchImpl = fetch } = {}) {
-  if (!key) throw new Error('Falta a chave do Gemini.');
+const pause = ms => new Promise(r => setTimeout(r, ms));
+
+async function generate(data, mime, { key, model, today, timeout, fetchImpl, schema }) {
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeout);
-  let res, body;
   try {
-    res = await fetchImpl(`${API}/${encodeURIComponent(model)}:generateContent`, {
+    const res = await fetchImpl(`${API}/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST', signal: ctl.signal,
       headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify(geminiBody(data, mime, today)),
+      body: JSON.stringify(geminiBody(data, mime, today, { schema })),
     });
-    body = await res.json().catch(() => null);
+    return { ok: res.ok, status: res.status, body: await res.json().catch(() => null) };
   } catch (e) {
     throw new Error(e?.name === 'AbortError' ? 'O Gemini demorou demasiado — tenta outra vez.' : 'Sem ligação ao Gemini — confirma a internet.');
   } finally {
     clearTimeout(timer);
   }
-  if (!res.ok) throw Object.assign(new Error(geminiError(res.status, body, model)), { status: res.status });
-  return parseGemini(body, today);
+}
+
+/**
+ * Lê um print (base64) e devolve { tickets, missing }. Com o Gemini sobrecarregado (5xx) tenta outra vez sem o
+ * esquema; se continuar, ou se o limite do Flash acabou (429), usa o Flash-Lite, que tem limite próprio.
+ */
+export async function readPrint(data, mime, {
+  key = geminiKey(), model = geminiModel(), today = todayISO(), timeout = 90_000, fetchImpl = fetch, wait = pause, onRetry = () => {},
+} = {}) {
+  if (!key) throw new Error('Falta a chave do Gemini.');
+  const ask = (m, schema) => generate(data, mime, { key, model: m, today, timeout, fetchImpl, schema });
+  let r = await ask(model, true);
+  if (r.status >= 500) {
+    onRetry('O Gemini está ocupado — a tentar outra vez…');
+    await wait(2000);
+    r = await ask(model, false);
+  }
+  if ((r.status >= 500 || r.status === 429) && model !== LITE_MODEL) {
+    onRetry('A tentar com o Gemini Flash-Lite…');
+    const lite = await ask(LITE_MODEL, false);
+    if (lite.ok) r = lite;
+  }
+  if (!r.ok) throw Object.assign(new Error(geminiError(r.status, r.body, model)), { status: r.status });
+  return parseGemini(r.body, today);
 }

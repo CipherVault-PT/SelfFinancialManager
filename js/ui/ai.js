@@ -231,12 +231,13 @@ async function runPrint(file) {
   say('A ler o print…');
   try {
     const { data, mime } = await prepImage(file);
-    const { tickets, missing } = await readPrint(data, mime).catch(async e => {
+    const opts = { onRetry: say };
+    const { tickets, missing } = await readPrint(data, mime, opts).catch(async e => {
       // o modelo deixou de existir: escolhe outro Flash e tenta outra vez
       const r = e?.status === 404 ? await checkGeminiKey(geminiKey(), { model: DEFAULT_MODEL }) : null;
       if (!r?.ok || r.model === geminiModel()) throw e;
       setGeminiModel(r.model);
-      return readPrint(data, mime);
+      return readPrint(data, mime, opts);
     });
     if (!tickets.length) { say(missing || 'Não encontrei nenhuma operação neste print.', true); return; }
     if (missing) tickets[0] = { ...tickets[0], nota: [tickets[0].nota, missing].filter(Boolean).join(' · ') };
