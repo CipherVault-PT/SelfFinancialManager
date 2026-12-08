@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { state } from '../js/store.js';
 import { toNum, toDate, toPlatform, normalize, parseTickets, ticketLink, findOpen, aiInstructions } from '../js/ai/ticket.js';
-import { geminiBody, parseGemini, readPrint, geminiError, DEFAULT_MODEL } from '../js/ai/gemini.js';
+import { geminiBody, parseGemini, readPrint, geminiError, cleanKey, pickFlash, checkGeminiKey, DEFAULT_MODEL } from '../js/ai/gemini.js';
 import { portfolioDigest } from '../js/ai/digest.js';
 import { reset, lot } from './helpers.js';
 
@@ -141,6 +141,38 @@ test('Gemini: chama a API com a chave no cabeçalho e traduz os erros', async ()
   await assert.rejects(readPrint('QUJD', 'image/png', { key: 'k'.repeat(30), fetchImpl: async () => { throw new TypeError('Failed to fetch'); } }), /Sem ligação/);
   await assert.rejects(readPrint('QUJD', 'image/png', { key: '' }), /Falta a chave/);
   assert.match(geminiError(503, null), /problemas/);
+});
+
+test('chave colada: sem espaços nem caracteres invisíveis; com texto à volta fica só a chave', () => {
+  const key = `AIza${'x'.repeat(35)}`;
+  assert.equal(cleanKey(` ${key}\n`), key);
+  assert.equal(cleanKey(`\u200b${key}\ufeff`), key);
+  assert.equal(cleanKey(`Chave de API: ${key} (Default Gemini Project)`), key);
+  assert.equal(cleanKey('outro-formato.de.chave_123456789'), 'outro-formato.de.chave_123456789');
+});
+
+test('escolhe o Flash mais recente quando o modelo configurado não existe', () => {
+  const m = (name, gen = true) => ({ name: `models/${name}`, supportedGenerationMethods: gen ? ['generateContent'] : ['embedContent'] });
+  assert.equal(pickFlash([m('gemini-2.0-flash'), m(DEFAULT_MODEL)]), DEFAULT_MODEL);
+  assert.equal(pickFlash([m('gemini-2.0-flash'), m('gemini-2.5-flash'), m('gemini-2.5-flash-lite'), m('gemini-3.0-flash-image'), m('gemini-2.5-pro')]), 'gemini-2.5-flash');
+  assert.equal(pickFlash([m('gemini-9-flash-preview'), m('gemini-2.0-flash')]), 'gemini-2.0-flash', 'estável antes de preview');
+  assert.equal(pickFlash([m('gemini-9-flash-preview')]), 'gemini-9-flash-preview');
+  assert.equal(pickFlash([m('text-embedding', false), m('gemini-2.5-pro')]), null);
+});
+
+test('confirmar a chave: modelo existe, modelo em falta (escolhe da lista), chave errada, sem ligação', async () => {
+  const key = `AIza${'y'.repeat(35)}`;
+  const api = routes => async url => {
+    for (const [match, status, body] of routes) if (String(url).includes(match)) return new Response(JSON.stringify(body), { status });
+    throw new Error(`inesperado: ${url}`);
+  };
+  assert.deepEqual(await checkGeminiKey(key, { model: 'modelo-zz', fetchImpl: api([['/models/modelo-zz', 200, { name: 'models/modelo-zz' }]]) }), { ok: true, model: 'modelo-zz' });
+  const list = { models: [{ name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] }] };
+  assert.deepEqual(await checkGeminiKey(key, { model: 'modelo-zz', fetchImpl: api([['/models/modelo-zz', 404, {}], ['?pageSize', 200, list]]) }), { ok: true, model: 'gemini-2.5-flash' });
+  const bad = await checkGeminiKey(key, { model: 'modelo-zz', fetchImpl: api([['/models/modelo-zz', 400, { error: { message: 'API key not valid. Please pass a valid API key.' } }]]) });
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /não é válida/);
+  assert.deepEqual(await checkGeminiKey(key, { fetchImpl: async () => { throw new TypeError('Failed to fetch'); } }), { ok: null });
 });
 
 /* ---------- resumo da carteira ---------- */

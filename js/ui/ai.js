@@ -2,7 +2,7 @@ import { state, hasData } from '../store.js';
 import { syncEnabled } from '../sync/engine.js';
 import { CURRENCIES } from '../config.js';
 import { parseTickets, findOpen, aiInstructions, KIND } from '../ai/ticket.js';
-import { readPrint, geminiKey, setGeminiKey, geminiModel, setGeminiModel, DEFAULT_MODEL } from '../ai/gemini.js';
+import { readPrint, geminiKey, setGeminiKey, geminiModel, setGeminiModel, checkGeminiKey, cleanKey, DEFAULT_MODEL } from '../ai/gemini.js';
 import { portfolioDigest } from '../ai/digest.js';
 import { cfdUnderlying, xtbToYahoo, coinBySymbol } from '../import/xtb.js';
 import { STOCKS, byQuote, searchLocal } from '../stocks.js';
@@ -231,7 +231,13 @@ async function runPrint(file) {
   say('A ler o print…');
   try {
     const { data, mime } = await prepImage(file);
-    const { tickets, missing } = await readPrint(data, mime);
+    const { tickets, missing } = await readPrint(data, mime).catch(async e => {
+      // o modelo deixou de existir: escolhe outro Flash e tenta outra vez
+      const r = e?.status === 404 ? await checkGeminiKey(geminiKey(), { model: DEFAULT_MODEL }) : null;
+      if (!r?.ok || r.model === geminiModel()) throw e;
+      setGeminiModel(r.model);
+      return readPrint(data, mime);
+    });
     if (!tickets.length) { say(missing || 'Não encontrei nenhuma operação neste print.', true); return; }
     if (missing) tickets[0] = { ...tickets[0], nota: [tickets[0].nota, missing].filter(Boolean).join(' · ') };
     openTickets(tickets);
@@ -295,7 +301,7 @@ export function modalAi({ image = null, text = '', msg = '' } = {}) {
         <div class="pqrow"><input class="inp mono" id="aiKey" type="password" placeholder="AIza…" autocomplete="off" spellcheck="false">
           <button type="button" class="btn pri" id="aiKeySave">Ligar</button></div>
         <div class="curhint ai-status" id="aiStatus" aria-live="polite"></div>`}
-    <div class="curhint">A chave fica <b>só neste telemóvel</b> (fora dos backups e da sincronização). O print vai para a Google; no plano grátis ela pode usá-lo para melhorar os produtos, com revisão humana — corta o nome ou o nº de conta, se aparecerem. Há um limite diário de pedidos.</div>
+    <div class="curhint">A chave fica <b>só neste dispositivo</b> (fora dos backups e da sincronização: no PC e no telemóvel cola-se uma vez em cada). O print vai para a Google; no plano grátis ela pode usá-lo para melhorar os produtos, com revisão humana — corta o nome ou o nº de conta, se aparecerem. Há um limite diário de pedidos.</div>
 
     <div class="sep"></div>
     <div class="set-sec">💬 Com a tua app de IA (Claude, Gemini, ChatGPT)</div>
@@ -326,16 +332,23 @@ export function modalAi({ image = null, text = '', msg = '' } = {}) {
   };
   $('#aiFile')?.addEventListener('change', e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) runPrint(f); });
   const on = (id, fn) => { const el = $(`#${id}`); if (el) el.onclick = fn; };
-  on('aiKeySave', () => {
-    const k = $('#aiKey').value.trim();
-    if (!/^[\w-]{20,}$/.test(k)) return toast('Essa chave não parece certa — copia-a outra vez', true);
+  on('aiKeySave', async () => {
+    const k = cleanKey($('#aiKey').value), btn = $('#aiKeySave'), st = $('#aiStatus');
+    const say = (msg, err = false) => { st.textContent = msg; st.classList.toggle('err', err); };
+    if (k.length < 20) return say('Cola a chave completa — começa por AIza… (no AI Studio, toca na chave para a copiar inteira).', true);
+    btn.disabled = true;
+    say('A confirmar a chave na Google…');
+    const r = await checkGeminiKey(k);
+    btn.disabled = false;
+    if (r.ok === false) return say(r.error, true);
     setGeminiKey(k);
-    toast('Gemini ligado');
+    if (r.model) setGeminiModel(r.model);
+    toast(r.ok ? 'Gemini ligado' : 'Chave guardada — não deu para a confirmar agora (sem internet?)', !r.ok);
     modalAi({ image: pending });
   });
   on('aiModelSave', () => { setGeminiModel($('#aiModel').value); toast('Modelo guardado'); });
   on('aiKeyDel', () => {
-    if (!confirm('Remover a chave do Gemini deste telemóvel?')) return;
+    if (!confirm('Remover a chave do Gemini deste dispositivo?')) return;
     setGeminiKey('');
     modalAi();
   });
