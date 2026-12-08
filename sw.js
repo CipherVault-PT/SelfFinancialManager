@@ -1,5 +1,6 @@
 // Service worker: rede primeiro (para receber sempre a versão nova) e cache como reserva offline.
-const CACHE = 'aurora-v38';
+const CACHE = 'aurora-v39';
+const SHARE = 'aurora-share';
 const SHELL = [
   './',
   './index.html',
@@ -8,6 +9,9 @@ const SHELL = [
   './icons/apple-touch-icon.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './js/ai/digest.js',
+  './js/ai/gemini.js',
+  './js/ai/ticket.js',
   './js/alerts.js',
   './js/allocation.js',
   './js/backup.js',
@@ -51,6 +55,7 @@ const SHELL = [
   './js/sync/engine.js',
   './js/tax.js',
   './js/store.js',
+  './js/ui/ai.js',
   './js/ui/background.js',
   './js/ui/cash-pick.js',
   './js/ui/asset-search.js',
@@ -85,14 +90,33 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== SHARE).map(k => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
 
+/**
+ * "Partilhar → Aurora" no Android: o print (ou texto) chega aqui num POST, fica guardado neste dispositivo
+ * e a app abre-o — nada sai para o servidor.
+ */
+async function receiveShare(req) {
+  const form = await req.formData().catch(() => null);
+  await caches.delete(SHARE);
+  const cache = await caches.open(SHARE), at = name => new URL(`shared/${name}`, self.registration.scope).href;
+  const file = form?.getAll('print').find(f => typeof f !== 'string' && f.size > 0 && f.size < 25e6);
+  if (file) await cache.put(at('print'), new Response(file, { headers: { 'content-type': file.type || 'image/jpeg' } }));
+  const text = ['title', 'text', 'url'].map(k => form?.get(k)).filter(v => typeof v === 'string' && v).join('\n').slice(0, 20_000);
+  if (text) await cache.put(at('text'), new Response(text, { headers: { 'content-type': 'text/plain;charset=utf-8' } }));
+  return Response.redirect(new URL('./?partilha=1', self.registration.scope).href, 303);
+}
+
 self.addEventListener('fetch', e => {
-  const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  const req = e.request, url = new URL(req.url);
+  if (req.method === 'POST' && url.origin === self.location.origin && url.pathname.endsWith('/partilhar')) {
+    e.respondWith(receiveShare(req));
+    return;
+  }
+  if (req.method !== 'GET' || url.origin !== self.location.origin) return;
   e.respondWith(
     fetch(req)
       .then(res => {

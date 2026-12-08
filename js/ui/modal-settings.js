@@ -11,6 +11,7 @@ import { applyAccent } from './theme.js';
 import { lockSection, bindLockSection } from './modal-lock.js';
 import { syncSection, bindSyncSection } from './modal-sync.js';
 import { syncEnabled, checkWorker } from '../sync/engine.js';
+import { geminiKey } from '../ai/gemini.js';
 
 let hooks = { onBackground() {}, onSchedule() {} };
 export const configureSettings = h => { hooks = { ...hooks, ...h }; };
@@ -55,6 +56,11 @@ export function modalSettings() {
     <div class="field"><label>Atualização automática das ações</label>
       <div class="mseg cur5" id="sRefresh">${REFRESH_OPTS.map(([m, l]) => `<button type="button" data-m="${m}" class="${(s.refreshMin || 0) === m ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="sd" style="margin-top:8px">A cripto atualiza a cada minuto. Toca em <b>↻</b> para forçar tudo na hora.</div></div>
+
+    <div class="sep"></div>
+    <div class="set-sec">🤖 Assistente IA</div>
+    <div class="set-row"><div><div class="sl">Prints → operações</div><div class="sd">A IA lê o print de uma compra ou venda e preenche o formulário. ${geminiKey() ? '<span style="color:var(--up)">● Gemini ligado</span>' : 'Grátis com o Gemini ou com a tua app de IA.'}</div></div>
+      <button type="button" class="btn ghost" data-action="ai">Abrir</button></div>
 
     ${syncSection()}
     ${lockSection()}
