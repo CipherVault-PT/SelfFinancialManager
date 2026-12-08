@@ -1,5 +1,5 @@
 import { FIELDS, RULES, normalize, parseTickets } from './ticket.js';
-import { askGemini, OP_SCHEMA } from './gemini.js';
+import { askGemini, geminiModel, LITE_MODEL, OP_SCHEMA } from './gemini.js';
 import { APP_GUIDE } from './guide.js';
 import { todayISO } from '../format.js';
 
@@ -85,7 +85,12 @@ export function parseChat(d, today = todayISO()) {
   return { text: String(j.texto ?? '').trim(), tickets: list.map(o => normalize(o, today)).filter(Boolean), raw };
 }
 
-/** Envia a conversa e devolve a resposta da Aurora. */
+/**
+ * Envia a conversa e devolve a resposta da Aurora. Perguntas de texto vão ao Flash-Lite, que responde em segundos;
+ * com prints vai ao Flash, que os lê melhor. Cada um fica de reserva do outro.
+ */
 export async function sendChat(history, { today = todayISO(), digest = '', ...opts } = {}) {
-  return parseChat(await askGemini(schema => chatBody(history, { today, digest, schema }), opts), today);
+  const prints = !!history.findLast(m => m.role === 'user')?.images?.length, flash = opts.model ?? geminiModel();
+  const route = prints ? { model: flash, backup: LITE_MODEL } : { model: LITE_MODEL, backup: flash };
+  return parseChat(await askGemini(schema => chatBody(history, { today, digest, schema }), { ...route, ...opts, model: route.model }), today);
 }

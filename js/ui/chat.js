@@ -83,9 +83,10 @@ function build() {
   p.ondragover = e => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); };
   p.ondrop = e => { const f = images(e.dataTransfer?.files); if (f.length) { e.preventDefault(); attach(f); } };
   p.onclick = e => {
-    const b = e.target.closest('[data-ask],[data-rev],[data-pick],[data-unthumb],[data-setup],[data-stop]');
+    const b = e.target.closest('[data-ask],[data-rev],[data-pick],[data-unthumb],[data-setup],[data-stop],[data-retry]');
     if (!b) return;
     if (b.dataset.stop !== undefined) stopper?.abort();
+    else if (b.dataset.retry !== undefined) { if (!busy && msgs.filter(m => !m.local).at(-1)?.role === 'user') { msgs.splice(+b.dataset.retry, 1); ask(); } }
     else if (b.dataset.ask) send(b.dataset.ask);
     else if (b.dataset.rev) openTickets(msgs[+b.dataset.rev]?.tickets ?? []);
     else if (b.dataset.pick !== undefined) $('#chatFile').click();
@@ -187,7 +188,8 @@ function bubble(m, i) {
     ? `<div class="chat-ops">${m.tickets.map(t => `<div><b>${opLabel(t)} · ${esc(t.nome || t.simbolo || 'ativo')}</b><small>${esc(describe(t))}</small></div>`).join('')}
         <button type="button" class="btn pri sm" data-rev="${i}">${m.tickets.length > 1 ? 'Rever e gravar' : 'Abrir o formulário'}</button></div>`
     : '';
-  return `<div class="msg ai${m.err ? ' err' : ''}">${md(m.text || '')}${ops}</div>`;
+  const again = m.retry && i === msgs.length - 1 && !busy ? `<button type="button" class="btn ghost sm" data-retry="${i}">↻ Tentar outra vez</button>` : '';
+  return `<div class="msg ai${m.err ? ' err' : ''}">${md(m.text || '')}${ops}${again}</div>`;
 }
 
 function setupBubble() {
@@ -256,9 +258,17 @@ async function send(textIn) {
     note(undoLast() ? '↩ Desfeito — a última operação que gravei contigo saiu e ficou tudo como antes.' : 'Não há nada para desfazer. (Desfaço a última operação gravada a partir da IA.)');
     return;
   }
-  const imgs = pending;
+  const imgs = pending, prev = msgs.filter(m => !m.local).at(-1);
   pending = [];
-  msgs.push({ role: 'user', text, images: imgs.map(({ data, mime }) => ({ data, mime })), urls: imgs.map(p => p.url), nImages: imgs.length });
+  // a mesma pergunta outra vez, depois de um erro: não a repete na conversa
+  if (imgs.length || prev?.role !== 'user' || prev.text !== text || prev.nImages) {
+    msgs.push({ role: 'user', text, images: imgs.map(({ data, mime }) => ({ data, mime })), urls: imgs.map(p => p.url), nImages: imgs.length });
+  }
+  ask();
+}
+
+/** Pede a resposta à pergunta que está no fim da conversa. */
+async function ask() {
   busy = true; status = ''; started = Date.now(); stopper = new AbortController();
   ticker = setInterval(() => { const w = $('#chatWait'); if (w) w.textContent = waitText(); }, 1000);
   render();
@@ -275,7 +285,8 @@ async function send(textIn) {
     if (r.tickets.length && chatOpen()) openTickets(r.tickets);
   } catch (e) {
     done();
-    note(e?.cancelled ? 'Parei. Podes perguntar outra vez, ou de outra forma.' : e?.message || 'Não consegui falar com o Gemini.', !e?.cancelled);
+    msgs.push({ role: 'model', text: e?.cancelled ? 'Parei. Podes perguntar outra vez, ou de outra forma.' : e?.message || 'Não consegui falar com o Gemini.', local: true, err: !e?.cancelled, retry: true });
+    render();
   }
 }
 

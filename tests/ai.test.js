@@ -216,26 +216,48 @@ test('Gemini: raciocínio limitado no Flash, lento passa ao Flash-Lite, e dá pa
   const body = schema => ({ contents: [], generationConfig: { responseMimeType: 'application/json', ...(schema && { responseSchema: {} }) } });
   const base = { key: 'k'.repeat(30), model: 'modelo-zz', wait: async () => {} };
 
+  const record = list => async (url, init) => { list.push(JSON.parse(init.body).generationConfig.thinkingConfig ?? null); return ok(); };
   let seen = [];
-  await askGemini(body, { ...base, fetchImpl: async (url, init) => { seen.push(JSON.parse(init.body).generationConfig.thinkingConfig); return ok(); } });
-  assert.deepEqual(seen, [THINKING]);
+  await askGemini(body, { ...base, model: 'modelo-t1', fetchImpl: record(seen) });
+  assert.deepEqual(seen, [THINKING[0]]);
 
   seen = [];
-  await askGemini(body, {
-    ...base,
-    fetchImpl: async (url, init) => {
-      const t = JSON.parse(init.body).generationConfig.thinkingConfig;
-      seen.push(t ?? null);
-      return t ? new Response(JSON.stringify({ error: { message: 'Unknown name "thinkingConfig"' } }), { status: 400 }) : ok();
-    },
-  });
-  assert.deepEqual(seen, [THINKING, null], 'se o modelo não aceitar o limite, segue sem ele');
+  const picky = refuse => async (url, init) => {
+    const t = JSON.parse(init.body).generationConfig.thinkingConfig;
+    seen.push(t ?? null);
+    return t && refuse(t) ? new Response(JSON.stringify({ error: { message: `Unknown name "${Object.keys(t)[0]}"` } }), { status: 400 }) : ok();
+  };
+  await askGemini(body, { ...base, model: 'modelo-t2', fetchImpl: picky(t => t.thinkingLevel) });
+  await askGemini(body, { ...base, model: 'modelo-t2', fetchImpl: picky(t => t.thinkingLevel) });
+  assert.deepEqual(seen, [THINKING[0], THINKING[1], THINKING[1]], 'Gemini 2.5: passa ao orçamento e lembra-se');
+
+  seen = [];
+  await askGemini(body, { ...base, model: 'modelo-t3', fetchImpl: picky(() => true) });
+  assert.deepEqual(seen, [THINKING[0], THINKING[1], null], 'se o modelo não aceitar o limite, segue sem ele');
+
+  seen = [];
+  await askGemini(body, { ...base, model: LITE_MODEL, fetchImpl: record(seen) });
+  assert.deepEqual(seen, [null], 'o Flash-Lite não pensa');
 
   const urls = [], said = [];
   await askGemini(body, { ...base, timeout: 20, onRetry: m => said.push(m), fetchImpl: (url, init) => { urls.push(url); return urls.length === 1 ? hang(url, init) : ok(); } });
   assert.ok(urls[1].includes(LITE_MODEL));
   assert.match(said[0], /lento/);
   await assert.rejects(askGemini(body, { ...base, timeout: 20, fetchImpl: hang }), /demorou demasiado/);
+
+  urls.length = 0;
+  await assert.rejects(askGemini(body, { ...base, model: LITE_MODEL, backup: 'modelo-zz', timeout: 20, fetchImpl: (url, init) => { urls.push(url); return hang(url, init); } }), /demorou/);
+  assert.equal(urls.length, 1, 'o Flash-Lite lento não passa a um modelo mais lento');
+  urls.length = 0;
+  await askGemini(body, {
+    ...base, model: LITE_MODEL, backup: 'modelo-zz', onRetry: m => said.push(m),
+    fetchImpl: async url => { urls.push(url); return urls.length === 1 ? new Response('{}', { status: 429 }) : ok(); },
+  });
+  assert.ok(urls[1].includes('modelo-zz:'), 'sem quota no Flash-Lite, usa o Flash');
+  assert.match(said.at(-1), /modelo-zz/);
+  urls.length = 0;
+  await askGemini(body, { ...base, model: LITE_MODEL, backup: 'modelo-zz', fetchImpl: async url => { urls.push(url); return urls.length === 1 ? new Response('{}', { status: 404 }) : ok(); } });
+  assert.ok(urls[1].includes('modelo-zz:'), 'o Flash-Lite deixou de existir: usa o Flash');
 
   const ctl = new AbortController();
   const p = askGemini(body, { ...base, signal: ctl.signal, fetchImpl: hang });

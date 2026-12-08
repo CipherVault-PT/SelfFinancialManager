@@ -142,41 +142,44 @@ async function post(model, body, { key, timeout, fetchImpl, signal }) {
   }
 }
 
-// quanto o modelo "pensa" antes de responder: sem limite, uma pergunta com contas chega a demorar um minuto
-export const THINKING = { thinkingBudget: 1024 };
+// quanto o modelo "pensa" antes de responder (os Gemini 3 usam o nível, os 2.5 o orçamento): sem limite, uma
+// pergunta com contas chega a demorar um minuto
+export const THINKING = [{ thinkingLevel: 'low' }, { thinkingBudget: 1024 }];
+const thinkFit = new Map(); // modelo → a primeira variante de THINKING que aceitou
+const NAME = { [LITE_MODEL]: 'Flash-Lite', [DEFAULT_MODEL]: 'Flash' };
 
 /**
  * Pede ao Gemini o corpo que `makeBody(comEsquema)` devolver e dá a resposta em bruto. Sobrecarregado (5xx): tenta
- * outra vez sem o esquema; se continuar, se o limite do Flash acabou (429) ou se passar de `timeout`, usa o
- * Flash-Lite, que é mais rápido e tem limite próprio. `thinking` limita o raciocínio do Flash; se o modelo não o
- * aceitar, segue sem ele. `signal` para o pedido.
+ * outra vez sem o esquema; se continuar, se o limite acabou (429) ou o modelo deixou de existir (404), passa ao `backup`, que tem limite próprio — e
+ * também se passar de `timeout`, quando o backup é o Flash-Lite (mais rápido). `thinking` limita o raciocínio (o
+ * Flash-Lite não o usa); se o modelo não aceitar uma variante, tenta a seguinte e depois sem nenhuma. `signal` para.
  */
 export async function askGemini(makeBody, {
-  key = geminiKey(), model = geminiModel(), timeout = 45_000, fetchImpl = fetch, wait = pause, onRetry = () => {},
-  thinking = THINKING, signal,
+  key = geminiKey(), model = geminiModel(), backup = LITE_MODEL, timeout = 30_000, backupTimeout = 45_000,
+  fetchImpl = fetch, wait = pause, onRetry = () => {}, thinking = THINKING, signal,
 } = {}) {
   if (!key) throw new Error('Falta a chave do Gemini.');
-  let think = !!thinking;
-  const opts = { key, timeout, fetchImpl, signal };
-  const ask = async (m, schema) => {
-    const body = makeBody(schema);
-    if (think && m !== LITE_MODEL) {
-      const r = await post(m, { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: thinking } }, opts);
-      if (!(r.status === 400 && /thinking/i.test(r.body?.error?.message ?? ''))) return r;
-      think = false;
+  const ways = [thinking].flat().filter(Boolean);
+  const ask = async (m, schema, limit) => {
+    const body = makeBody(schema), opts = { key, timeout: limit, fetchImpl, signal };
+    for (let i = m === LITE_MODEL ? ways.length : thinkFit.get(m) ?? 0; i < ways.length; i++) {
+      const r = await post(m, { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: ways[i] } }, opts);
+      if (!(r.status === 400 && /thinking/i.test(r.body?.error?.message ?? ''))) { thinkFit.set(m, i); return r; }
     }
+    if (m !== LITE_MODEL) thinkFit.set(m, ways.length);
     return post(m, body, opts);
   };
-  let r = await ask(model, true);
+  let r = await ask(model, true, timeout);
   if (r.status >= 500) {
     onRetry('O Gemini está ocupado — a tentar outra vez…');
     await wait(2000);
-    r = await ask(model, false);
+    r = await ask(model, false, timeout);
   }
-  if ((r.slow || r.status >= 500 || r.status === 429) && model !== LITE_MODEL) {
-    onRetry(r.slow ? 'O Gemini está lento — a tentar com o Flash-Lite, que é mais rápido…' : 'A tentar com o Gemini Flash-Lite…');
-    const lite = await ask(LITE_MODEL, false);
-    if (lite.ok) r = lite;
+  if (backup && backup !== model && (r.status >= 500 || r.status === 429 || r.status === 404 || (r.slow && backup === LITE_MODEL))) {
+    const name = NAME[backup] ?? backup;
+    onRetry(r.slow ? `O Gemini está lento — a tentar com o ${name}, que é mais rápido…` : `A tentar com o Gemini ${name}…`);
+    const alt = await ask(backup, false, backupTimeout);
+    if (alt.ok) r = alt;
   }
   if (r.slow) throw new Error('O Gemini demorou demasiado — tenta outra vez daqui a pouco.');
   if (!r.ok) throw Object.assign(new Error(geminiError(r.status, r.body, model)), { status: r.status });

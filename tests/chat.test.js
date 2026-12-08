@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chatContents, chatBody, parseChat, sendChat, CHAT_SCHEMA } from '../js/ai/chat.js';
+import { LITE_MODEL } from '../js/ai/gemini.js';
 import { md } from '../js/ui/md.js';
 import { forgetEverything } from '../js/lock.js';
 import { wipe, CHAT_KEY } from '../js/store.js';
@@ -60,6 +61,15 @@ test('chat: envia a conversa ao Gemini e devolve a resposta', async () => {
   assert.ok(body.systemInstruction.parts[0].text.includes('RESUMO-ZZ'));
   assert.equal(body.contents[0].parts[0].inlineData.data, 'QUJD');
   await assert.rejects(sendChat([{ role: 'user', text: 'x' }], { key: '' }), /Falta a chave/);
+});
+
+test('chat: perguntas de texto vão ao Flash-Lite; com prints, ao Flash', async () => {
+  const models = [];
+  const opts = { key: 'k'.repeat(30), model: 'modelo-zz', today: TODAY, fetchImpl: async url => { models.push(url.split('/').pop().split(':')[0]); return new Response(JSON.stringify(reply({ texto: 'ok' }))); } };
+  await sendChat([{ role: 'user', text: 'Quanto ganhei este ano?' }], opts);
+  await sendChat([{ role: 'user', text: 'Regista', images: [IMG] }], opts);
+  await sendChat([{ role: 'user', text: 'Regista', images: [IMG] }, { role: 'model', text: 'Feito' }, { role: 'user', text: 'E quanto ganhei?' }], opts);
+  assert.deepEqual(models, [LITE_MODEL, 'modelo-zz', LITE_MODEL]);
 });
 
 test('markdown simples da resposta, sem HTML', () => {
