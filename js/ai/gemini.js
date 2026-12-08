@@ -121,8 +121,10 @@ export function parseGemini(d, today = todayISO()) {
 
 const pause = ms => new Promise(r => setTimeout(r, ms));
 
-async function post(model, body, { key, timeout, fetchImpl }) {
+async function post(model, body, { key, timeout, fetchImpl, signal }) {
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeout);
+  const stop = () => ctl.abort();
+  signal?.addEventListener('abort', stop, { once: true });
   try {
     const res = await fetchImpl(`${API}/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST', signal: ctl.signal,
@@ -131,32 +133,52 @@ async function post(model, body, { key, timeout, fetchImpl }) {
     });
     return { ok: res.ok, status: res.status, body: await res.json().catch(() => null) };
   } catch (e) {
-    throw new Error(e?.name === 'AbortError' ? 'O Gemini demorou demasiado — tenta outra vez.' : 'Sem ligação ao Gemini — confirma a internet.');
+    if (signal?.aborted) throw Object.assign(new Error('Parado.'), { cancelled: true });
+    if (e?.name === 'AbortError') return { ok: false, status: 0, slow: true, body: null };
+    throw new Error('Sem ligação ao Gemini — confirma a internet.');
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', stop);
   }
 }
 
+// quanto o modelo "pensa" antes de responder: sem limite, uma pergunta com contas chega a demorar um minuto
+export const THINKING = { thinkingBudget: 1024 };
+
 /**
  * Pede ao Gemini o corpo que `makeBody(comEsquema)` devolver e dá a resposta em bruto. Sobrecarregado (5xx): tenta
- * outra vez sem o esquema; se continuar, ou se o limite do Flash acabou (429), usa o Flash-Lite, que tem limite próprio.
+ * outra vez sem o esquema; se continuar, se o limite do Flash acabou (429) ou se passar de `timeout`, usa o
+ * Flash-Lite, que é mais rápido e tem limite próprio. `thinking` limita o raciocínio do Flash; se o modelo não o
+ * aceitar, segue sem ele. `signal` para o pedido.
  */
 export async function askGemini(makeBody, {
-  key = geminiKey(), model = geminiModel(), timeout = 90_000, fetchImpl = fetch, wait = pause, onRetry = () => {},
+  key = geminiKey(), model = geminiModel(), timeout = 45_000, fetchImpl = fetch, wait = pause, onRetry = () => {},
+  thinking = THINKING, signal,
 } = {}) {
   if (!key) throw new Error('Falta a chave do Gemini.');
-  const ask = (m, schema) => post(m, makeBody(schema), { key, timeout, fetchImpl });
+  let think = !!thinking;
+  const opts = { key, timeout, fetchImpl, signal };
+  const ask = async (m, schema) => {
+    const body = makeBody(schema);
+    if (think && m !== LITE_MODEL) {
+      const r = await post(m, { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: thinking } }, opts);
+      if (!(r.status === 400 && /thinking/i.test(r.body?.error?.message ?? ''))) return r;
+      think = false;
+    }
+    return post(m, body, opts);
+  };
   let r = await ask(model, true);
   if (r.status >= 500) {
     onRetry('O Gemini está ocupado — a tentar outra vez…');
     await wait(2000);
     r = await ask(model, false);
   }
-  if ((r.status >= 500 || r.status === 429) && model !== LITE_MODEL) {
-    onRetry('A tentar com o Gemini Flash-Lite…');
+  if ((r.slow || r.status >= 500 || r.status === 429) && model !== LITE_MODEL) {
+    onRetry(r.slow ? 'O Gemini está lento — a tentar com o Flash-Lite, que é mais rápido…' : 'A tentar com o Gemini Flash-Lite…');
     const lite = await ask(LITE_MODEL, false);
     if (lite.ok) r = lite;
   }
+  if (r.slow) throw new Error('O Gemini demorou demasiado — tenta outra vez daqui a pouco.');
   if (!r.ok) throw Object.assign(new Error(geminiError(r.status, r.body, model)), { status: r.status });
   return r.body;
 }
