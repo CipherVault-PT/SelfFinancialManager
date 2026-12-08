@@ -13,7 +13,7 @@ const reply = obj => ({ candidates: [{ content: { parts: [{ text: typeof obj ===
 test('chat: o pedido leva o guia, o resumo da carteira e a data', () => {
   const b = chatBody([{ role: 'user', text: 'Olá' }], { today: TODAY, digest: '# Aurora — resumo da carteira\nZZQ 3 un.' });
   const sys = b.systemInstruction.parts[0].text;
-  for (const k of [TODAY, '# GUIA DA APP', 'Reforçar', '# RESUMO DA CARTEIRA', 'ZZQ 3 un.', 'junta-os numa só operação']) assert.ok(sys.includes(k), k);
+  for (const k of [TODAY, '# GUIA DA APP', 'Reforçar', '# RESUMO DA CARTEIRA', 'ZZQ 3 un.', 'junta-os numa só operação', 'na dúvida, acao']) assert.ok(sys.includes(k), k);
   assert.equal(b.generationConfig.responseSchema, CHAT_SCHEMA);
   assert.equal(chatBody([{ role: 'user', text: 'x' }], { schema: false }).generationConfig.responseSchema, undefined);
   assert.ok(chatBody([{ role: 'user', text: 'x' }]).systemInstruction.parts[0].text.includes('não partilhou a carteira'));

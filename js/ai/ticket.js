@@ -189,7 +189,7 @@ export function findDuplicate(t, { positions = [], closed = [] } = {}) {
 /* ---------- o que se ensina à IA ---------- */
 
 export const FIELDS = `- op: abrir (compra / abertura) ou fechar (venda / fecho)
-- tipo: acao (ações e ETFs), cripto ou cfd
+- tipo: acao (ações e ETFs), cripto ou cfd. Só é cfd se o print o mostrar: a palavra CFD, alavancagem (1:5, 1:10…), margem, swap ou volume em lotes. Se disser ação, ações, stock ou ETF, ou não tiver nenhum destes sinais, é acao — na dúvida, acao. O ticker não chega para decidir (na XTB, a ação e o CFD podem ter o mesmo, ex.: AAPL.US), nem "Compra"/"BUY" sozinho.
 - nome: nome do ativo · simbolo: o ticker como aparece (ex.: AAPL.US, BITCOIN, US500) · isin: se aparecer
 - qtd: quantidade (ações, unidades; num CFD, o volume)
 - preco: preço por unidade · moeda: moeda desse preço (USD, EUR…)
