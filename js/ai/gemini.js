@@ -63,25 +63,17 @@ export async function checkGeminiKey(key, { model = geminiModel(), fetchImpl = f
 }
 
 const S = { type: 'STRING' }, N = { type: 'NUMBER' };
-const SCHEMA = {
+/** Esquema de uma operação (os campos do ticket) para as respostas em JSON. */
+export const OP_SCHEMA = {
   type: 'OBJECT',
   properties: {
-    operacoes: {
-      type: 'ARRAY',
-      items: {
-        type: 'OBJECT',
-        properties: {
-          op: { type: 'STRING', enum: ['abrir', 'fechar'] }, tipo: { type: 'STRING', enum: ['acao', 'cripto', 'cfd'] },
-          nome: S, simbolo: S, isin: S, qtd: N, preco: N, moeda: S, total: N, conta: S, cambio: N, taxas: N, data: S, corretora: S,
-          lado: { type: 'STRING', enum: ['compra', 'venda'] }, alav: N, margem: N, swap: N, swappago: N, spread: N, resultado: N, nota: S,
-        },
-        required: ['op', 'tipo'],
-      },
-    },
-    falta: S,
+    op: { type: 'STRING', enum: ['abrir', 'fechar'] }, tipo: { type: 'STRING', enum: ['acao', 'cripto', 'cfd'] },
+    nome: S, simbolo: S, isin: S, qtd: N, preco: N, moeda: S, total: N, conta: S, cambio: N, taxas: N, data: S, corretora: S,
+    lado: { type: 'STRING', enum: ['compra', 'venda'] }, alav: N, margem: N, swap: N, swappago: N, spread: N, resultado: N, nota: S,
   },
-  required: ['operacoes'],
+  required: ['op', 'tipo'],
 };
+const SCHEMA = { type: 'OBJECT', properties: { operacoes: { type: 'ARRAY', items: OP_SCHEMA }, falta: S }, required: ['operacoes'] };
 
 export const geminiPrompt = today => `Lês prints de corretoras (XTB, Revolut, Trade Republic…) e tiras deles as operações — compras, vendas, aberturas e fechos de CFD — para a app Aurora Investments.
 
@@ -129,13 +121,13 @@ export function parseGemini(d, today = todayISO()) {
 
 const pause = ms => new Promise(r => setTimeout(r, ms));
 
-async function generate(data, mime, { key, model, today, timeout, fetchImpl, schema }) {
+async function post(model, body, { key, timeout, fetchImpl }) {
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeout);
   try {
     const res = await fetchImpl(`${API}/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST', signal: ctl.signal,
       headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify(geminiBody(data, mime, today, { schema })),
+      body: JSON.stringify(body),
     });
     return { ok: res.ok, status: res.status, body: await res.json().catch(() => null) };
   } catch (e) {
@@ -146,14 +138,14 @@ async function generate(data, mime, { key, model, today, timeout, fetchImpl, sch
 }
 
 /**
- * Lê um print (base64) e devolve { tickets, missing }. Com o Gemini sobrecarregado (5xx) tenta outra vez sem o
- * esquema; se continuar, ou se o limite do Flash acabou (429), usa o Flash-Lite, que tem limite próprio.
+ * Pede ao Gemini o corpo que `makeBody(comEsquema)` devolver e dá a resposta em bruto. Sobrecarregado (5xx): tenta
+ * outra vez sem o esquema; se continuar, ou se o limite do Flash acabou (429), usa o Flash-Lite, que tem limite próprio.
  */
-export async function readPrint(data, mime, {
-  key = geminiKey(), model = geminiModel(), today = todayISO(), timeout = 90_000, fetchImpl = fetch, wait = pause, onRetry = () => {},
+export async function askGemini(makeBody, {
+  key = geminiKey(), model = geminiModel(), timeout = 90_000, fetchImpl = fetch, wait = pause, onRetry = () => {},
 } = {}) {
   if (!key) throw new Error('Falta a chave do Gemini.');
-  const ask = (m, schema) => generate(data, mime, { key, model: m, today, timeout, fetchImpl, schema });
+  const ask = (m, schema) => post(m, makeBody(schema), { key, timeout, fetchImpl });
   let r = await ask(model, true);
   if (r.status >= 500) {
     onRetry('O Gemini está ocupado — a tentar outra vez…');
@@ -166,5 +158,10 @@ export async function readPrint(data, mime, {
     if (lite.ok) r = lite;
   }
   if (!r.ok) throw Object.assign(new Error(geminiError(r.status, r.body, model)), { status: r.status });
-  return parseGemini(r.body, today);
+  return r.body;
+}
+
+/** Lê um print (base64) e devolve { tickets, missing }. */
+export async function readPrint(data, mime, { today = todayISO(), ...opts } = {}) {
+  return parseGemini(await askGemini(schema => geminiBody(data, mime, today, { schema }), opts), today);
 }

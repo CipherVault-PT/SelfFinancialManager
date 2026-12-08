@@ -12,7 +12,8 @@ import { applyAccent } from './ui/theme.js';
 import { initBackground } from './ui/background.js';
 import { modalAdd, modalReinforce, modalClose, modalStockPrice, deletePosition, undoSale } from './ui/modal-position.js';
 import { modalCfd } from './ui/modal-cfd.js';
-import { modalAi, takeIncoming, handleIncoming } from './ui/ai.js';
+import { takeIncoming, handleIncoming } from './ui/ai.js';
+import { openChat, initChat } from './ui/chat.js';
 import { modalAlert, notifyAlerts } from './ui/modal-alert.js';
 import { modalCash } from './ui/modal-cash.js';
 import { modalSettings, configureSettings } from './ui/modal-settings.js';
@@ -38,7 +39,7 @@ let incoming = takeIncoming();
 const deliver = () => {
   const job = incoming;
   incoming = null;
-  job?.then(handleIncoming).catch(() => {});
+  job?.then(inc => handleIncoming(inc, openChat)).catch(() => {});
 };
 initLock({ onUnlock: () => { refresh(); if (sync.conflict) showConflict(); deliver(); } });
 
@@ -77,7 +78,7 @@ const ACTIONS = {
   add: modalAdd,
   cash: modalCash,
   import: () => modalImport(),
-  ai: () => modalAi(),
+  ai: () => { if (modalOpen()) closeModal(); openChat(); },
   settings: modalSettings,
   refresh: manualRefresh,
   markets: modalMarkets,
@@ -207,6 +208,7 @@ initSync({
   onStatus: () => renderStatus(),
 });
 initPWA();
+initChat();
 if (hasData()) requestPersistence();
 if (!isLocked()) deliver();
 addEventListener('hashchange', () => {

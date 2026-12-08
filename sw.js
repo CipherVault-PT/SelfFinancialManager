@@ -1,5 +1,5 @@
 // Service worker: rede primeiro (para receber sempre a versão nova) e cache como reserva offline.
-const CACHE = 'aurora-v43';
+const CACHE = 'aurora-v44';
 const SHARE = 'aurora-share';
 const SHELL = [
   './',
@@ -9,8 +9,10 @@ const SHELL = [
   './icons/apple-touch-icon.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './js/ai/chat.js',
   './js/ai/digest.js',
   './js/ai/gemini.js',
+  './js/ai/guide.js',
   './js/ai/ticket.js',
   './js/alerts.js',
   './js/allocation.js',
@@ -58,11 +60,13 @@ const SHELL = [
   './js/ui/ai-ops.js',
   './js/ui/ai.js',
   './js/ui/background.js',
+  './js/ui/chat.js',
   './js/ui/cash-pick.js',
   './js/ui/asset-search.js',
   './js/ui/dom.js',
   './js/ui/lock-screen.js',
   './js/ui/lot-form.js',
+  './js/ui/md.js',
   './js/ui/markets-ui.js',
   './js/ui/modal-alert.js',
   './js/ui/modal-cash.js',
@@ -104,8 +108,8 @@ async function receiveShare(req) {
   const form = await req.formData().catch(() => null);
   await caches.delete(SHARE);
   const cache = await caches.open(SHARE), at = name => new URL(`shared/${name}`, self.registration.scope).href;
-  const file = form?.getAll('print').find(f => typeof f !== 'string' && f.size > 0 && f.size < 25e6);
-  if (file) await cache.put(at('print'), new Response(file, { headers: { 'content-type': file.type || 'image/jpeg' } }));
+  const files = (form?.getAll('print') ?? []).filter(f => typeof f !== 'string' && f.size > 0 && f.size < 25e6).slice(0, 4);
+  await Promise.all(files.map((f, i) => cache.put(at(`print-${i}`), new Response(f, { headers: { 'content-type': f.type || 'image/jpeg' } }))));
   const text = ['title', 'text', 'url'].map(k => form?.get(k)).filter(v => typeof v === 'string' && v).join('\n').slice(0, 20_000);
   if (text) await cache.put(at('text'), new Response(text, { headers: { 'content-type': 'text/plain;charset=utf-8' } }));
   return Response.redirect(new URL('./?partilha=1', self.registration.scope).href, 303);
