@@ -13,9 +13,53 @@ const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 const read = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
 const write = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* sem armazenamento */ } };
 export const geminiKey = () => read(KEY);
-export const setGeminiKey = k => write(KEY, String(k ?? '').trim());
+export const setGeminiKey = k => write(KEY, cleanKey(k));
 export const geminiModel = () => read(MODEL) || DEFAULT_MODEL;
 export const setGeminiModel = m => write(MODEL, String(m ?? '').trim() === DEFAULT_MODEL ? '' : String(m ?? '').trim());
+
+/** O que foi colado, sem espaços nem caracteres invisíveis; com texto à volta, fica só a chave "AIza…". */
+export function cleanKey(s) {
+  const t = String(s ?? '').replace(/[\s\u200b-\u200d\u2060\ufeff]/g, '');
+  return /AIza[\w-]{30,}/.exec(t)?.[0] ?? t;
+}
+
+/** O Flash mais recente que a chave pode usar (sem as versões lite, de imagem, áudio ou experimentais). */
+export function pickFlash(models) {
+  const names = (models ?? []).filter(m => (m.supportedGenerationMethods ?? []).includes('generateContent'))
+    .map(m => String(m.name ?? '').replace(/^models\//, '')).filter(n => /flash/.test(n) && !/lite|image|tts|audio|live|embed/.test(n));
+  if (names.includes(DEFAULT_MODEL)) return DEFAULT_MODEL;
+  const ver = n => +(/gemini-(\d+(?:\.\d+)?)/.exec(n)?.[1] ?? 0);
+  const best = list => list.sort((a, b) => ver(b) - ver(a) || a.length - b.length)[0] ?? null;
+  return best(names.filter(n => !/preview|exp/.test(n))) ?? best(names);
+}
+
+async function getJson(url, key, fetchImpl, timeout) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeout);
+  try {
+    const res = await fetchImpl(url, { headers: { 'x-goog-api-key': key }, signal: ctl.signal });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Confirma a chave na Google antes de a guardar e escolhe o modelo: o configurado, se existir, senão o Flash
+ * mais recente da lista. { ok: true, model } · { ok: false, error } · { ok: null } sem ligação.
+ */
+export async function checkGeminiKey(key, { model = geminiModel(), fetchImpl = fetch, timeout = 15_000 } = {}) {
+  try {
+    let r = await getJson(`${API}/${encodeURIComponent(model)}`, key, fetchImpl, timeout);
+    if (r.status === 200) return { ok: true, model };
+    if (r.status !== 404) return { ok: false, error: geminiError(r.status, r.body, model) };
+    r = await getJson(`${API}?pageSize=200`, key, fetchImpl, timeout);
+    if (r.status !== 200) return { ok: false, error: geminiError(r.status, r.body, model) };
+    const m = pickFlash(r.body?.models);
+    return m ? { ok: true, model: m } : { ok: false, error: 'Esta chave não tem nenhum modelo Gemini Flash disponível.' };
+  } catch {
+    return { ok: null };
+  }
+}
 
 const S = { type: 'STRING' }, N = { type: 'NUMBER' };
 const SCHEMA = {
@@ -98,6 +142,6 @@ export async function readPrint(data, mime, { key = geminiKey(), model = geminiM
   } finally {
     clearTimeout(timer);
   }
-  if (!res.ok) throw new Error(geminiError(res.status, body, model));
+  if (!res.ok) throw Object.assign(new Error(geminiError(res.status, body, model)), { status: res.status });
   return parseGemini(body, today);
 }
