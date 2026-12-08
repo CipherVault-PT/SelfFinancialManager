@@ -23,7 +23,7 @@ const b64 = blob => new Promise((res, rej) => {
 });
 
 /** Reduz o print (lado maior até 2000 px, JPEG) para ir mais depressa e gastar menos quota. */
-async function prepImage(file) {
+export async function prepImage(file) {
   const bmp = await createImageBitmap(file).catch(() => null);
   if (!bmp) {
     if (file.size > 6e6) throw new Error('Imagem demasiado grande.');
@@ -97,6 +97,7 @@ export function modalAi({ image = null, text = '', msg = '' } = {}) {
   const key = geminiKey();
   openModal(`<div class="mh"><h3>🤖 Assistente IA</h3><button type="button" class="x" data-action="modal-close" aria-label="Fechar">✕</button></div>
     <p class="mlead">Tira um print da compra ou venda e a IA preenche o formulário por ti. <b>Nada se grava sem confirmares.</b></p>
+    ${key ? '<button type="button" class="btn pri wide" data-action="ai" style="justify-content:center;margin-bottom:14px">✨ Conversar com a Aurora</button>' : ''}
     ${msg ? `<div class="aifill warnbox">${esc(msg)}</div>` : ''}
 
     <div class="set-sec">📷 Automático, com o Gemini (grátis)</div>
@@ -202,7 +203,7 @@ document.addEventListener('paste', e => {
 
 /* ---------- o que chega de fora: links "#ia?…" e partilhas para a app ---------- */
 
-/** Lê (e limpa do endereço) o que chegou: um link da IA, texto ou um print partilhado. */
+/** Lê (e limpa do endereço) o que chegou: um link da IA, texto ou prints partilhados. */
 export async function takeIncoming() {
   const u = new URL(location.href);
   const hash = u.hash.startsWith('#ia?') ? u.hash : '';
@@ -210,25 +211,31 @@ export async function takeIncoming() {
   let text = ['title', 'text', 'url'].map(k => u.searchParams.get(k)).filter(Boolean).join('\n');
   if (!hash && !shared && !text) return null;
   history.replaceState(null, '', u.pathname);
-  let image = null;
+  const images = [];
   if (shared && 'caches' in self) {
     try {
       const cache = await caches.open(SHARE_CACHE);
-      const [img, txt] = await Promise.all([cache.match(sharedUrl('print')), cache.match(sharedUrl('text'))]);
-      if (img) image = await img.blob();
+      for (const name of ['print', 'print-0', 'print-1', 'print-2', 'print-3']) {
+        const r = await cache.match(sharedUrl(name));
+        if (r) images.push(await r.blob());
+      }
+      const txt = await cache.match(sharedUrl('text'));
       if (txt) text = `${text}\n${await txt.text()}`;
       await caches.delete(SHARE_CACHE);
-    } catch { /* sem cache: segue sem o print */ }
+    } catch { /* sem cache: segue sem os prints */ }
   }
-  return { tickets: parseTickets(`${hash}\n${text}`), text: text.trim(), image };
+  return { tickets: parseTickets(`${hash}\n${text}`), text: text.trim(), images };
 }
 
-export function handleIncoming(inc) {
+/** Abre o que chegou: operações num link vão para o formulário; prints e texto, para a conversa (`toChat`). */
+export function handleIncoming(inc, toChat) {
   if (!inc) return;
-  if (inc.image) {
-    modalAi({ image: inc.image, msg: geminiKey() ? '' : 'Para a Aurora ler o print sozinha, liga o Gemini (grátis) aqui em baixo — ou envia o print para a tua app de IA.' });
+  if (inc.images?.length) {
+    if (toChat) toChat({ images: inc.images, send: true });
+    else modalAi({ image: inc.images[0] });
     return;
   }
   if (inc.tickets.length) openTickets(inc.tickets);
+  else if (inc.text && toChat) toChat({ draft: `Regista esta operação:\n${inc.text}` });
   else if (inc.text) modalAi({ text: inc.text, msg: 'Não encontrei nenhuma operação no que partilhaste.' });
 }

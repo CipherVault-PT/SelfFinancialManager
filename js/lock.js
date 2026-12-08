@@ -120,9 +120,9 @@ export function removeBio() {
   if (c) { c.cred = null; write(c); }
 }
 
-/** "Esqueci-me do PIN": apaga os dados deste dispositivo (incluindo a cópia para desfazer) e o bloqueio. */
+/** "Esqueci-me do PIN": apaga os dados deste dispositivo (a cópia para desfazer, a conversa com a IA e a chave dela incluídas) e o bloqueio. */
 export function forgetEverything() {
   try {
-    for (const k of Object.keys(localStorage)) if (k.startsWith(STORAGE_KEY)) localStorage.removeItem(k);
+    for (const k of Object.keys(localStorage)) if (k.startsWith(STORAGE_KEY) || k.startsWith('aurora_ai_')) localStorage.removeItem(k);
   } catch { /* armazenamento indisponível */ }
 }

@@ -188,7 +188,11 @@ export function wipe() {
   snapshotForUndo('wipe');
   state.positions = []; state.closed = []; state.cash = []; state.dividends = []; state.alerts = []; state.history = []; state.watchlist = [];
   state.cache.prices = {}; state.cache.stockPrices = {}; state.cache.stockMiss = {};
+  try { localStorage.removeItem(CHAT_KEY); } catch { /* sem armazenamento */ }
 }
+
+/** A conversa com a Aurora: começa pelo mesmo nome, para sair com os dados ("Esqueci-me do PIN", apagar tudo). */
+export const CHAT_KEY = `${STORAGE_KEY}_chat`;
 
 /* ---------- desfazer importação / apagamento ---------- */
 

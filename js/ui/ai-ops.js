@@ -204,23 +204,32 @@ async function runOne(t, step, done) {
   onNextClose(() => setTimeout(() => done(sig() !== before, snap), 0));
 }
 
-const undoable = snap => toastAction('Desfazer', () => { restore(snap); toast('Desfeito — ficou como estava antes'); });
+let review = null, last = null;
 
-let review = null;
+const undoable = snap => toastAction('Desfazer', () => { restore(snap); last = null; toast('Desfeito — ficou como estava antes'); });
+
+/** Desfaz a última operação gravada a partir da IA; devolve false se não houver nenhuma. */
+export function undoLast() {
+  if (!last) return false;
+  restore(last);
+  last = null;
+  if (review) for (const x of review.items) if (x.st === 'saved') x.st = 'todo';
+  return true;
+}
 
 /** Uma operação abre logo no formulário; várias aparecem numa lista para rever uma a uma ou todas por ordem. */
 export function openTickets(list) {
   if (!list.length) return;
   if (list.length === 1) {
     review = null;
-    runOne(list[0], '', (saved, snap) => saved && undoable(snap));
+    runOne(list[0], '', (saved, snap) => { if (saved) { last = snap; undoable(snap); } });
     return;
   }
   review = { items: list.map(t => ({ t: { ...t, tipo: t.tipo ?? guessKind(t) }, st: 'todo' })), snap: snapshot() };
   showReview();
 }
 
-function opLabel(t) {
+export function opLabel(t) {
   if (t.tipo === 'cfd') return t.op === 'fechar' ? '📉 Fecho de CFD' : `📈 CFD ${t.lado === 'sell' ? 'de venda' : 'de compra'}`;
   return t.op === 'fechar' ? '🔴 Venda' : '🟢 Compra';
 }
@@ -258,7 +267,7 @@ function showReview() {
 
   const one = (i, then) => {
     const x = items[i];
-    runOne(x.t, ` · ${i + 1} de ${n}`, ok => { if (ok) x.st = 'saved'; setTimeout(then, 300); });
+    runOne(x.t, ` · ${i + 1} de ${n}`, (ok, snap) => { if (ok) { x.st = 'saved'; last = snap; } setTimeout(then, 300); });
   };
   for (const b of modalEl().querySelectorAll('[data-op]')) b.onclick = () => one(+b.dataset.op, showReview);
   const all = $('#aiAll');
@@ -278,6 +287,7 @@ function showReview() {
   if (undo) {
     undo.onclick = () => {
       restore(review.snap);
+      last = null;
       for (const x of items) x.st = 'todo';
       toast('Desfeito — ficou como estava antes');
       showReview();
