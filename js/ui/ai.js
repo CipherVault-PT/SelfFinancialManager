@@ -1,4 +1,5 @@
-import { state } from '../store.js';
+import { state, hasData } from '../store.js';
+import { syncEnabled } from '../sync/engine.js';
 import { CURRENCIES } from '../config.js';
 import { parseTickets, findOpen, aiInstructions, KIND } from '../ai/ticket.js';
 import { readPrint, geminiKey, setGeminiKey, geminiModel, setGeminiModel, DEFAULT_MODEL } from '../ai/gemini.js';
@@ -69,8 +70,11 @@ function guessKind(t) {
 
 /* ---------- abrir uma operação no formulário certo ---------- */
 
+// um link aberto noutro browser cai numa Aurora vazia e sem sincronização: o que se gravar lá não chega aos outros dispositivos
+const LONELY = '⚠ Esta Aurora está vazia neste browser e sem sincronização. Se os teus dados estão noutro browser ou na app instalada, abre o link lá.';
+
 function banner(t, lines, step) {
-  const all = [...lines, t.nota && `Nota da IA: ${esc(t.nota)}`].filter(Boolean);
+  const all = [!hasData() && !syncEnabled() && LONELY, ...lines, t.nota && `Nota da IA: ${esc(t.nota)}`].filter(Boolean);
   modalEl().querySelector('.mh')?.insertAdjacentHTML('afterend',
     `<div class="aifill"><b>🤖 Lido do print${step}</b> — confirma os valores antes de guardar.${all.map(l => `<div>${l}</div>`).join('')}</div>`);
 }
@@ -279,7 +283,7 @@ export function modalAi({ image = null, text = '', msg = '' } = {}) {
     <div class="set-sec">📷 Automático, com o Gemini (grátis)</div>
     ${key
       ? `<label class="btn pri wide ai-pick">📷 Escolher print<input type="file" id="aiFile" accept="image/*" class="hide"></label>
-         <div class="curhint ai-status" id="aiStatus" aria-live="polite">Ou, na galeria: <b>Partilhar → Aurora</b>.</div>
+         <div class="curhint ai-status" id="aiStatus" aria-live="polite">No telemóvel: na galeria, <b>Partilhar → Aurora</b>. No PC: copia o print e carrega <b>Ctrl+V</b> aqui, ou arrasta a imagem para esta janela.</div>
          <details class="guide-alt"><summary>Opções do Gemini</summary>
            <div class="field"><label for="aiModel">Modelo</label><input class="inp mono" id="aiModel" value="${esc(geminiModel())}" placeholder="${DEFAULT_MODEL}" autocomplete="off" spellcheck="false"></div>
            <div class="row2"><button type="button" class="btn ghost" id="aiModelSave" style="justify-content:center">Guardar modelo</button>
@@ -311,6 +315,15 @@ export function modalAi({ image = null, text = '', msg = '' } = {}) {
       <button type="button" class="btn ghost" id="aiCopy" style="justify-content:center">📋 Copiar resumo</button></div>`);
 
   let pending = image;
+  const modal = modalEl();
+  // o #modal é partilhado por todos os ecrãs: só reage enquanto o assistente estiver aberto
+  modal.ondragover = e => { if ($('#aiText') && e.dataTransfer?.types?.includes('Files')) e.preventDefault(); };
+  modal.ondrop = e => {
+    const f = $('#aiText') && imageIn(e.dataTransfer?.files);
+    if (!f) return;
+    e.preventDefault();
+    gotImage(f);
+  };
   $('#aiFile')?.addEventListener('change', e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) runPrint(f); });
   const on = (id, fn) => { const el = $(`#${id}`); if (el) el.onclick = fn; };
   on('aiKeySave', () => {
@@ -344,6 +357,22 @@ export function modalAi({ image = null, text = '', msg = '' } = {}) {
   $('#aiCopy').onclick = () => copyToast(portfolioDigest(), 'Resumo copiado — cola-o na tua app de IA');
   if (pending && key) { runPrint(pending); pending = null; }
 }
+
+const imageIn = files => [...(files ?? [])].find(f => f.type?.startsWith('image/'));
+
+/** Um print colado ou largado no assistente: lê-o logo, ou guarda-o até o Gemini ficar ligado. */
+function gotImage(f) {
+  if (geminiKey()) runPrint(f);
+  else modalAi({ image: f, msg: 'Para a Aurora ler o print sozinha, liga o Gemini (grátis) aqui em baixo.' });
+}
+
+// Ctrl+V de um print com o assistente aberto (no PC: Win+Shift+S e depois Ctrl+V)
+document.addEventListener('paste', e => {
+  const f = $('#aiText') && imageIn(e.clipboardData?.files);
+  if (!f) return;
+  e.preventDefault();
+  gotImage(f);
+});
 
 /* ---------- o que chega de fora: links "#ia?…" e partilhas para a app ---------- */
 
