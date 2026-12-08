@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { state } from '../js/store.js';
 import { toNum, toDate, toPlatform, normalize, parseTickets, ticketLink, findOpen, findDuplicate, aiInstructions } from '../js/ai/ticket.js';
-import { geminiBody, parseGemini, readPrint, geminiError, cleanKey, pickFlash, checkGeminiKey, DEFAULT_MODEL, LITE_MODEL } from '../js/ai/gemini.js';
+import { geminiBody, parseGemini, readPrint, geminiError, cleanKey, pickFlash, checkGeminiKey, askGemini, DEFAULT_MODEL, LITE_MODEL, THINKING } from '../js/ai/gemini.js';
 import { portfolioDigest } from '../js/ai/digest.js';
 import { reset, lot } from './helpers.js';
 
@@ -208,6 +208,39 @@ test('Gemini sobrecarregado: tenta outra vez sem o esquema e depois com o Flash-
   r = run([400]);
   await assert.rejects(r.p, /erro \(400\)/);
   assert.equal(r.calls.length, 1, 'erros do pedido não se repetem');
+});
+
+test('Gemini: raciocínio limitado no Flash, lento passa ao Flash-Lite, e dá para parar', async () => {
+  const ok = () => new Response(JSON.stringify(reply({ operacoes: [] })));
+  const hang = (url, init) => new Promise((_, rej) => init.signal.addEventListener('abort', () => rej(Object.assign(new Error('abortado'), { name: 'AbortError' }))));
+  const body = schema => ({ contents: [], generationConfig: { responseMimeType: 'application/json', ...(schema && { responseSchema: {} }) } });
+  const base = { key: 'k'.repeat(30), model: 'modelo-zz', wait: async () => {} };
+
+  let seen = [];
+  await askGemini(body, { ...base, fetchImpl: async (url, init) => { seen.push(JSON.parse(init.body).generationConfig.thinkingConfig); return ok(); } });
+  assert.deepEqual(seen, [THINKING]);
+
+  seen = [];
+  await askGemini(body, {
+    ...base,
+    fetchImpl: async (url, init) => {
+      const t = JSON.parse(init.body).generationConfig.thinkingConfig;
+      seen.push(t ?? null);
+      return t ? new Response(JSON.stringify({ error: { message: 'Unknown name "thinkingConfig"' } }), { status: 400 }) : ok();
+    },
+  });
+  assert.deepEqual(seen, [THINKING, null], 'se o modelo não aceitar o limite, segue sem ele');
+
+  const urls = [], said = [];
+  await askGemini(body, { ...base, timeout: 20, onRetry: m => said.push(m), fetchImpl: (url, init) => { urls.push(url); return urls.length === 1 ? hang(url, init) : ok(); } });
+  assert.ok(urls[1].includes(LITE_MODEL));
+  assert.match(said[0], /lento/);
+  await assert.rejects(askGemini(body, { ...base, timeout: 20, fetchImpl: hang }), /demorou demasiado/);
+
+  const ctl = new AbortController();
+  const p = askGemini(body, { ...base, signal: ctl.signal, fetchImpl: hang });
+  ctl.abort();
+  await assert.rejects(p, e => e.cancelled === true);
 });
 
 test('chave colada: sem espaços nem caracteres invisíveis; com texto à volta fica só a chave', () => {

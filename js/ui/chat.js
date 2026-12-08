@@ -18,7 +18,7 @@ const STORE = CHAT_KEY, CTX = 'aurora_ai_ctx', MAX_IMAGES = 4;
 const get = k => { try { return localStorage.getItem(k); } catch { return null; } };
 const put = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* sem armazenamento */ } };
 
-let msgs = load(), pending = [], busy = false, status = '';
+let msgs = load(), pending = [], busy = false, status = '', started = 0, ticker = null, stopper = null;
 const ctxOn = () => get(CTX) !== '0';
 
 function load() {
@@ -83,9 +83,10 @@ function build() {
   p.ondragover = e => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); };
   p.ondrop = e => { const f = images(e.dataTransfer?.files); if (f.length) { e.preventDefault(); attach(f); } };
   p.onclick = e => {
-    const b = e.target.closest('[data-ask],[data-rev],[data-pick],[data-unthumb],[data-setup]');
+    const b = e.target.closest('[data-ask],[data-rev],[data-pick],[data-unthumb],[data-setup],[data-stop]');
     if (!b) return;
-    if (b.dataset.ask) send(b.dataset.ask);
+    if (b.dataset.stop !== undefined) stopper?.abort();
+    else if (b.dataset.ask) send(b.dataset.ask);
     else if (b.dataset.rev) openTickets(msgs[+b.dataset.rev]?.tickets ?? []);
     else if (b.dataset.pick !== undefined) $('#chatFile').click();
     else if (b.dataset.unthumb) { pending.splice(+b.dataset.unthumb, 1); thumbs(); }
@@ -198,6 +199,11 @@ function setupBubble() {
     <button type="button" class="btn ghost sm" data-setup="other" style="margin-top:8px">Prefiro usar a minha app de IA</button></div>`;
 }
 
+function waitText() {
+  const sec = Math.round((Date.now() - started) / 1000);
+  return [status || 'a pensar…', sec >= 3 && `${sec} s`].filter(Boolean).join(' · ');
+}
+
 function render() {
   const box = $('#chatMsgs');
   if (!box) return;
@@ -212,7 +218,7 @@ function render() {
         <small class="chat-note">As mensagens, os prints e (com 📊 ligado) um resumo da carteira vão para a Google. No plano grátis podem ser usados para melhorar os produtos dela.</small></div>`
     : setupBubble();
   box.innerHTML = head + msgs.map(bubble).join('')
-    + (busy ? `<div class="msg ai typing"><span class="dots"><i></i><i></i><i></i></span>${status ? `<small>${esc(status)}</small>` : ''}</div>` : '');
+    + (busy ? `<div class="msg ai typing"><span class="dots"><i></i><i></i><i></i></span><small id="chatWait">${waitText()}</small><button type="button" class="btn ghost sm" data-stop>Parar</button></div>` : '');
   $('#chatSend').disabled = busy;
   thumbs();
   requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
@@ -253,22 +259,23 @@ async function send(textIn) {
   const imgs = pending;
   pending = [];
   msgs.push({ role: 'user', text, images: imgs.map(({ data, mime }) => ({ data, mime })), urls: imgs.map(p => p.url), nImages: imgs.length });
-  busy = true; status = '';
+  busy = true; status = ''; started = Date.now(); stopper = new AbortController();
+  ticker = setInterval(() => { const w = $('#chatWait'); if (w) w.textContent = waitText(); }, 1000);
   render();
+  const done = () => { busy = false; clearInterval(ticker); stopper = null; save(); };
   try {
     const r = await sendChat(msgs.filter(m => !m.local), {
       digest: ctxOn() ? portfolioDigest() : '',
       onRetry: s => { status = s; render(); },
+      signal: stopper.signal,
     });
     msgs.push({ role: 'model', text: r.text || (r.tickets.length ? 'Li isto do print — confirma no formulário:' : '…'), raw: r.raw, tickets: r.tickets });
-    busy = false;
-    save();
+    done();
     render();
     if (r.tickets.length && chatOpen()) openTickets(r.tickets);
   } catch (e) {
-    busy = false;
-    save();
-    note(e?.message || 'Não consegui falar com o Gemini.', true);
+    done();
+    note(e?.cancelled ? 'Parei. Podes perguntar outra vez, ou de outra forma.' : e?.message || 'Não consegui falar com o Gemini.', !e?.cancelled);
   }
 }
 
