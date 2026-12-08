@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { state } from '../js/store.js';
-import { toNum, toDate, toPlatform, normalize, parseTickets, ticketLink, findOpen, aiInstructions } from '../js/ai/ticket.js';
+import { toNum, toDate, toPlatform, normalize, parseTickets, ticketLink, findOpen, findDuplicate, aiInstructions } from '../js/ai/ticket.js';
 import { geminiBody, parseGemini, readPrint, geminiError, cleanKey, pickFlash, checkGeminiKey, DEFAULT_MODEL, LITE_MODEL } from '../js/ai/gemini.js';
 import { portfolioDigest } from '../js/ai/digest.js';
 import { reset, lot } from './helpers.js';
@@ -95,6 +95,31 @@ test('encontra a posição aberta: símbolo com sufixo da corretora, corretora, 
   assert.equal(find({ tipo: 'cripto', simbolo: 'ZZC' }), 'e');
   assert.equal(find({ simbolo: 'ZZC' }), 'e', 'sem tipo não apanha CFDs');
   assert.equal(find({ tipo: 'acao', simbolo: 'ZZQ' }), undefined);
+});
+
+test('operação já registada: mesmo ativo, quantidade, data e preço', () => {
+  const positions = [
+    { id: 'a', kind: 'stock', platform: 'XTB', name: 'Empresa ZZ', symbol: 'ZZAA', quoteSymbol: 'ZZAA', lots: [lot(10, 123, { priceQ: 12.3, priceCur: 'USD', date: '2026-03-02' })] },
+    { id: 'c', kind: 'cfd', side: 'buy', platform: 'XTB', name: 'Índice ZZ', symbol: 'ZZIX', lots: [lot(20, 500, { priceQ: 5000, priceCur: 'USD', date: '2026-03-03' })] },
+  ];
+  const closed = [
+    { id: 's', kind: 'crypto', platform: 'Revolut', name: 'Moeda ZZ', symbol: 'ZZC', lots: [lot(2, 60, { date: '2026-01-05' })], exitPrice: 40, proceeds: 79.5, closedAt: '2026-03-04' },
+  ];
+  const st = { positions, closed }, dup = t => findDuplicate(t, st)?.item.id ?? null;
+  const buy = { op: 'abrir', tipo: 'acao', simbolo: 'ZZAA.US', qtd: 10, preco: 12.3, data: '2026-03-02' };
+  assert.equal(dup(buy), 'a');
+  assert.equal(dup({ ...buy, preco: 12.31 }), 'a', 'arredondamentos do print contam como iguais');
+  assert.equal(dup({ ...buy, data: '2026-03-05' }), null, 'outro dia é outra compra');
+  assert.equal(dup({ ...buy, qtd: 11 }), null);
+  assert.equal(dup({ ...buy, preco: 13 }), null);
+  assert.equal(dup({ op: 'abrir', tipo: 'acao', simbolo: 'ZZAA', qtd: 10 }), null, 'só a quantidade não chega');
+  assert.equal(dup({ op: 'abrir', tipo: 'acao', simbolo: 'ZZAA', qtd: 10, total: 123 }), 'a');
+  assert.equal(dup({ op: 'abrir', tipo: 'cfd', lado: 'buy', simbolo: 'ZZIX', qtd: 0.2, preco: 5000, data: '2026-03-03' }), 'c', 'CFD em lotes: data e preço');
+  assert.equal(dup({ op: 'abrir', tipo: 'cfd', lado: 'sell', simbolo: 'ZZIX', qtd: 0.2, preco: 5000, data: '2026-03-03' }), null, 'outro lado');
+  assert.equal(dup({ op: 'fechar', tipo: 'cripto', simbolo: 'ZZC', qtd: 2, preco: 40, data: '2026-03-04' }), 's');
+  assert.equal(dup({ op: 'fechar', tipo: 'cripto', simbolo: 'ZZC', qtd: 2, total: 79.5, data: '2026-03-04' }), 's');
+  assert.equal(dup({ op: 'fechar', tipo: 'cripto', simbolo: 'ZZC', qtd: 1, preco: 40, data: '2026-03-04' }), null);
+  assert.equal(dup({ op: 'abrir', tipo: 'cripto', simbolo: 'ZZC', qtd: 2, total: 60, data: '2026-01-05' }), 's', 'a compra de algo já vendido também conta');
 });
 
 test('as instruções para a IA levam o endereço da app e os campos', () => {

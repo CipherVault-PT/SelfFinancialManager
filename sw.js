@@ -1,5 +1,5 @@
 // Service worker: rede primeiro (para receber sempre a versão nova) e cache como reserva offline.
-const CACHE = 'aurora-v42';
+const CACHE = 'aurora-v43';
 const SHARE = 'aurora-share';
 const SHELL = [
   './',
@@ -55,6 +55,7 @@ const SHELL = [
   './js/sync/engine.js',
   './js/tax.js',
   './js/store.js',
+  './js/ui/ai-ops.js',
   './js/ui/ai.js',
   './js/ui/background.js',
   './js/ui/cash-pick.js',

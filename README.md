@@ -48,6 +48,7 @@ App web estática (HTML + CSS + JavaScript, sem build) e instalável como app (P
 - **Assistente IA** (🤖 Print, em Posições ou em ⚙): tira um print de uma compra, venda, abertura ou fecho de CFD e a IA preenche o formulário certo — nova posição, reforço (se já tens o ativo nessa corretora), venda ou fecho do CFD. **Nada se grava sem confirmares**; um aviso no topo diz o que foi lido e o que não bate certo (ex.: vendes mais do que tens, a corretora é outra). Duas formas, sem custos:
   - **Gemini (automático)**: com uma chave grátis do Google AI Studio, escolhes o print na app, no Android fazes **Partilhar → Aurora** na galeria e no PC colas o print (**Ctrl+V**) ou arrastas a imagem para o assistente. A chave fica só no dispositivo (fora dos backups e da sincronização). O print vai para a Google — no plano grátis pode ser usado para melhorar os produtos dela — e há um limite diário de pedidos.
   - **A tua app de IA** (Claude, Gemini, ChatGPT…): copias uma vez as instruções da Aurora para um projeto / Gem / GPT; depois envias-lhe o print e ela responde com um link **Abrir na Aurora** (os valores vão depois do `#`, que nunca sai do dispositivo). Se o link não abrir a app, colas a resposta no assistente. Com a sincronização ligada, o que confirmares num dispositivo aparece nos outros; se o link abrir num browser onde a Aurora está vazia e sem sincronização, a app avisa.
+  - **Várias operações e enganos**: se o print tiver várias operações, aparecem numa lista para rever uma a uma ou todas por ordem, com "Desfazer" do que gravaste ali; uma só abre logo o formulário e o aviso de gravado traz **Desfazer**. Se a operação já estiver registada (mesmo ativo, quantidade, data e preço), a app avisa que parece repetida.
   - **Perguntas sobre a carteira**: "Partilhar resumo" envia para a app de IA um resumo em texto (posições, CFDs, saldos, vendas e dividendos) para perguntares "quanto ganhei este ano?" ou "e se a ação X cair 10%?".
 - **Alertas de preço** com notificações.
 - **Gráfico da evolução do património** (1M / 3M / 1A / Tudo).
@@ -102,7 +103,7 @@ js/
   plans.js              planos de poupança mensais
   goals.js              metas: projeção com juros compostos, regra dos 4%
   rebalance.js          alocação alvo e sugestão de onde investir
-  ai/                   assistente IA: ticket.js (operações lidas de um print: link "#ia?…", texto ou JSON), gemini.js (pedido ao Gemini), digest.js (resumo da carteira)
+  ai/                   assistente IA: ticket.js (operações lidas de um print: link "#ia?…", texto ou JSON; operações repetidas), gemini.js (pedido ao Gemini), digest.js (resumo da carteira)
   import/               extratos: xlsx.js e csv.js (leitores), xtb.js (XTB), tr.js (Trade Republic), revolut.js (cripto da Revolut), apply.js (pré-visualizar e aplicar)
   tax.js                relatório IRS: mais-valias FIFO e dividendos (câmbio histórico, resumo anual, CSV)
   alerts.js             alertas de preço
