@@ -1,6 +1,7 @@
 import { STORAGE_KEY } from '../config.js';
 import { state, hydrate, exportJSON, snapshotForUndo, subscribe, commit } from '../store.js';
 import { seal, open, deriveKeys, randomSalt, sha256, ITERATIONS } from './crypto.js';
+import { mergeDay } from '../day.js';
 
 /**
  * Sincronização entre dispositivos através do Worker da Cloudflare do utilizador.
@@ -45,7 +46,7 @@ export function userPart(d) {
 /** Junta dois históricos diários (por data; em caso de repetição fica o de `b`). */
 export function mergeHistory(a = [], b = []) {
   const m = new Map(a.map(h => [h.d, h]));
-  for (const h of b) m.set(h.d, h);
+  for (const h of b) m.set(h.d, mergeDay(m.get(h.d), h));
   return [...m.values()].sort((x, y) => x.d.localeCompare(y.d));
 }
 

@@ -1,5 +1,6 @@
 import { STORAGE_KEY, SCHEMA_VERSION, DEFAULT_RATES } from './config.js';
 import { resolveStock } from './stocks.js';
+import { normalizeDay } from './day.js';
 
 export const defaultSettings = () => ({
   displayCurrency: 'EUR', fxManual: null, apiKey: '', refreshMin: 5, fxFeePct: 0.5,
@@ -57,7 +58,7 @@ export function hydrate(d, { keepCache = false } = {}) {
   state.cash = arr(d.cash).map(normalizeCash);
   state.dividends = arr(d.dividends).map(normalizeDividend).filter(x => x.gross > 0 && x.date);
   state.alerts = arr(d.alerts).filter(a => a && a.posId && n(a.price) > 0);
-  state.history = arr(d.history).filter(h => h && h.d && n(h.v) > 0).map(h => ({ d: String(h.d), v: n(h.v) }));
+  state.history = arr(d.history).filter(h => h && h.d && n(h.v) > 0).map(normalizeDay);
   state.watchlist = arr(d.watchlist).map(normalizeWatch).filter(Boolean);
   state.settings = { ...defaultSettings(), ...obj(d.settings) };
   if (!keepCache) {
@@ -161,7 +162,7 @@ function migrateV1(fromVersion, keepCache) {
   if (!keepCache) state.cache.stockPrices = {};
   if (fromVersion === 1 && state.settings.displayCurrency !== 'EUR') {
     const rate = state.cache.rates[state.settings.displayCurrency] || 1;
-    state.history = state.history.map(h => ({ d: h.d, v: h.v / rate }));
+    state.history = state.history.map(h => ({ ...h, v: h.v / rate }));
   }
 }
 

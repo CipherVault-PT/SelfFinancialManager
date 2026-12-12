@@ -171,6 +171,7 @@ Nada se grava sem confirmares, e depois de gravar dá para desfazer (escreve «d
 
 const CHIPS = [
   ['📷 Escolher print', null],
+  ['Como correu hoje?', 'Como correu hoje? O que mais subiu e desceu, e até onde chegou o dia?'],
   ['Quanto ganhei este ano?', 'Quanto ganhei este ano, com vendas e dividendos?'],
   ['Quanto pago de swap?', 'Quanto pago de swap por mês nos CFDs abertos?'],
   ['Importar o extrato', 'Como importo o extrato da XTB e o que acontece ao que já registei?'],
