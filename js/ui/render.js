@@ -15,7 +15,7 @@ import { hicpSeries, inflationSince, realRate } from '../inflation.js';
 import { plansDue, validPlan, plansMonthly } from '../plans.js';
 import { monthsToGoal, addMonths, fourPercentMonthly, DEFAULT_RATE } from '../goals.js';
 import { holdings, suggest } from '../rebalance.js';
-import { esc, money, moneyParts, price, pct, signed, units, ago, sym, plural } from '../format.js';
+import { esc, money, moneyParts, price, pct, signed, units, ago, sym, plural, todayISO } from '../format.js';
 import { $, $$ } from './dom.js';
 import { marketStrip, extLine, extPanel, todayNote } from './markets-ui.js';
 import { dayWord, marketStatus, extRows } from '../markets.js';
@@ -45,7 +45,7 @@ function renderHero(a) {
 
   $('#heroSub').innerHTML = state.positions.length
     ? `<span class="chg ${a.dayChange >= 0 ? 'gain' : 'loss'}"><span class="arw">${a.dayChange >= 0 ? '▲' : '▼'}</span><span class="lbl">Hoje</span> ${signed(a.dayChange, money(a.dayChange, d))} <span>(${pct(a.dayP)})</span></span>
-       <span class="chg ${a.unreal >= 0 ? 'gain' : 'loss'}" style="background:transparent"><span class="lbl">Não realizado</span> ${signed(a.unreal, money(a.unreal, d))} <span>(${pct(a.unrealP)})</span></span>${todayNote()}`
+       <span class="chg ${a.unreal >= 0 ? 'gain' : 'loss'}" style="background:transparent"><span class="lbl">Não realizado</span> ${signed(a.unreal, money(a.unreal, d))} <span>(${pct(a.unrealP)})</span></span>${todayNote()}${dayRange(d)}`
     : `<span class="chg" style="background:var(--surface-2);color:var(--muted)"><span class="lbl">Sem posições abertas — adiciona a primeira</span></span>`;
 
   const tot = a.cryptoV + a.stockV + a.cashV;
@@ -54,6 +54,14 @@ function renderHero(a) {
     : [];
   $('#ribbon').innerHTML = segs.map(([, v, c]) => `<span style="width:${(v / tot) * 100}%;background:${c}"></span>`).join('');
   $('#rleg').innerHTML = segs.map(([n, v, c]) => `<div><i style="background:${c}"></i>${n} <b>${((v / tot) * 100).toFixed(0)}%</b></div>`).join('');
+}
+
+/** Até onde o "Hoje" chegou desde que a app abriu hoje. */
+function dayRange(d) {
+  const h = state.history.at(-1);
+  if (h?.d !== todayISO() || h.hi == null || h.hi === h.lo) return '';
+  const v = x => signed(x, money(conv(x, 'EUR', d), d));
+  return `<span class="hnote" title="O que a app viu aberta hoje, entre as ${h.t0} e as ${h.t1}">↕ Hoje: máx. ${v(h.hi)} às ${h.hiT} · mín. ${v(h.lo)} às ${h.loT}</span>`;
 }
 
 /** Bolinha no separador Mercados enquanto os EUA estão no pré/pós-mercado. */
