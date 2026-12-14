@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync, crc32 } from 'node:zlib';
 import { state } from '../js/store.js';
-import { readXlsx, parseSheet, colIndex, excelDate } from '../js/import/xlsx.js';
+import { readXlsx, parseSheet, colIndex, excelDate, bundled } from '../js/import/xlsx.js';
 import { xtbToYahoo, guessQuoteCur, parseXtb, isXtb, cfdUnderlying } from '../js/import/xtb.js';
 import { planImport, applyImport, manualCount } from '../js/import/apply.js';
 import { reset, memoryStorage } from './helpers.js';
@@ -424,3 +424,14 @@ test('CFD da XTB: extrato seguinte fecha o CFD aberto e atualiza o swap dos outr
   assert.deepEqual([spx.swapPaid, spx.swapAt, spx.manualPrice], [2.5, '2026-07-02', 4800]);
   assert.equal(state.closed.filter(c => c.kind === 'cfd').length, 2);
 });
+
+test('XTB em .zip: as contas em euros e em dólares saem uma a uma; um .xlsx normal não é um pacote', async () => {
+  const eur = makeXlsx(xtbNewSheets({ cur: 'EUR' })), usd = makeXlsx(xtbNewSheets({ cur: 'USD' }));
+  const pack = zip({ '2222/USD_2222_2006-01-01_2026-06-30.xlsx': usd, '1111/EUR_1111_2006-01-01_2026-06-30.xlsx': eur, '__MACOSX/1111/._EUR.xlsx': 'x', 'leia-me.txt': 'zz' });
+  const inner = await bundled(pack);
+  assert.deepEqual(inner.map(x => x.name), ['EUR_1111_2006-01-01_2026-06-30.xlsx', 'USD_2222_2006-01-01_2026-06-30.xlsx']);
+  for (const x of inner) assert.ok(isXtb(await readXlsx(x.data.buffer.slice(x.data.byteOffset, x.data.byteOffset + x.data.byteLength))));
+  assert.equal(await bundled(eur), null);
+  assert.deepEqual(await bundled(zip({ 'a.txt': 'zz' })), []);
+});
+

@@ -76,6 +76,19 @@ export function parseSheet(xml, shared = []) {
   return Array.from(rows, r => r ?? []);
 }
 
+/**
+ * Um .zip com extratos lá dentro (a XTB junta numa só transferência as contas em euros e em dólares):
+ * [{ name, data }] dos .xlsx e .csv, por ordem do caminho. Um .xlsx normal → null.
+ */
+export async function bundled(buf) {
+  const files = await unzip(buf);
+  if (files['xl/workbook.xml']) return null;
+  return Object.entries(files)
+    .filter(([n, b]) => /\.(xlsx|csv)$/i.test(n) && !/(^|\/)(__MACOSX\/|\.)/.test(n) && b.length)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([n, data]) => ({ name: n.split('/').pop(), data }));
+}
+
 /** Lê um .xlsx: { "Nome da folha": linhas }. */
 export async function readXlsx(buf) {
   const files = await unzip(buf);

@@ -1,5 +1,5 @@
 import { state, commit } from '../store.js';
-import { readXlsx } from '../import/xlsx.js';
+import { readXlsx, bundled } from '../import/xlsx.js';
 import { isXtb, parseXtb } from '../import/xtb.js';
 import { parseCsv } from '../import/csv.js';
 import { isTr, parseTr, resolveIsins } from '../import/tr.js';
@@ -17,7 +17,7 @@ import { $, toast, openModal, closeModal } from './dom.js';
 const header = `<div class="mh"><h3>Importar extrato</h3><button type="button" class="x" data-action="modal-close" aria-label="Fechar">✕</button></div>`;
 
 const BROKERS = [
-  ['XTB', 'Excel (.xlsx)', true],
+  ['XTB', 'Excel ou .zip', true],
   ['Trade Republic', 'CSV', true],
   ['Revolut', 'cripto · CSV', true],
 ];
@@ -26,24 +26,36 @@ export function modalImport(error = '') {
   openModal(`${header}
     <p class="mlead">Cria as posições, as <b>vendas com a data de cada compra</b> (para o IRS), os dividendos e, na XTB, os <b>CFDs</b> a partir do extrato da corretora. O ficheiro é lido <b>só neste dispositivo</b>.</p>
     <div class="imp-brokers">${BROKERS.map(([n, s, on]) => `<div class="imp-b${on ? '' : ' off'}"><b>${n}</b><span>${s}</span></div>`).join('')}</div>
-    <div class="imp-how"><b>XTB:</b> na xStation, abre o <i>Histórico</i> da conta, escolhe o período <b>desde que abriste a conta até hoje</b> e exporta para <i>Excel</i>. Se tens conta em euros e em dólares, importa um ficheiro de cada.</div>
+    <div class="imp-how"><b>XTB:</b> na xStation, abre o <i>Histórico</i> da conta, escolhe o período <b>desde que abriste a conta até hoje</b> e exporta para <i>Excel</i>. Se tens conta em euros e em dólares, a XTB dá um <b>.zip</b> com as duas: escolhe-o tal como vem e a app importa uma a seguir à outra.</div>
     <div class="imp-how"><b>Trade Republic:</b> exporta as <i>transações</i> em CSV, <b>desde que abriste a conta</b>. Não precisas de mexer no ficheiro.</div>
     <div class="imp-how"><b>Revolut (cripto):</b> Cripto → ⋯ → Documentos → Extrato de conta, em Excel/CSV, de <b>todo o período</b>.</div>
     ${error ? `<div class="imp-err" role="alert">${esc(error)}</div>` : ''}
-    <label class="btn pri wide imp-pick">Escolher ficheiro…<input type="file" id="iFile" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="hide"></label>`);
+    <label class="btn pri wide imp-pick">Escolher ficheiro…<input type="file" id="iFile" multiple accept=".xlsx,.csv,.zip,text/csv,application/zip,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="hide"></label>`);
   $('#iFile').onchange = async e => {
-    const f = e.target.files?.[0];
-    if (!f) return;
+    const picked = [...(e.target.files ?? [])];
+    if (!picked.length) return;
     $('.imp-pick').classList.add('busy');
     try {
-      preview(await readStatement(f));
+      const list = [];
+      for (const f of picked) for (const one of await expand(f)) list.push(await readStatement(one));
+      preview(list);
     } catch (err) {
       modalImport(err?.message || 'Não consegui ler o ficheiro.');
     }
   };
 }
 
-/** Lê o ficheiro escolhido: Excel da XTB ou CSV da Trade Republic (este com os símbolos encontrados pelo ISIN). */
+/** Um .zip com vários extratos (a XTB junta as contas em euros e em dólares) → um ficheiro por extrato. */
+async function expand(f) {
+  const head = new Uint8Array(await f.slice(0, 2).arrayBuffer());
+  if (head[0] !== 0x50 || head[1] !== 0x4b) return [f];
+  const inner = await bundled(await f.arrayBuffer());
+  if (!inner) return [f];
+  if (!inner.length) throw new Error('Este .zip não tem extratos lá dentro (.xlsx da XTB ou .csv).');
+  return inner.map(x => new File([x.data], x.name, { lastModified: f.lastModified }));
+}
+
+/** Lê um extrato: Excel da XTB, CSV da Trade Republic (com os símbolos encontrados pelo ISIN) ou cripto da Revolut. */
 async function readStatement(f) {
   const head = new Uint8Array(await f.slice(0, 2).arrayBuffer());
   if (head[0] === 0x50 && head[1] === 0x4b) {
@@ -75,7 +87,9 @@ export function knownCoins() {
   return out;
 }
 
-function preview(stmt, replace = true) {
+/** Pré-visualiza o extrato `i` da lista; depois de importar (ou saltar) passa ao seguinte. */
+function preview(list, i = 0, replace = true) {
+  const stmt = list[i], more = i + 1 < list.length;
   const manual = manualCount(stmt.broker, stmt);
   const hasManual = manual.lots + manual.sales > 0;
   const plan = planImport(stmt, { replace: hasManual && replace });
@@ -112,7 +126,7 @@ function preview(stmt, replace = true) {
   const nothing = !s.changes;
 
   openModal(`${header}
-    <div class="imp-meta"><b>${esc(stmt.broker)}</b>${stmt.kind === 'crypto' ? ' · cripto' : ''} · conta em ${esc(cur)}${stmt.period ? ` · ${esc(stmt.period.from)} a ${esc(stmt.period.to)}` : ''}</div>
+    <div class="imp-meta">${list.length > 1 ? `<span class="imp-n">Extrato ${i + 1} de ${list.length}</span> ` : ''}<b>${esc(stmt.broker)}</b>${stmt.kind === 'crypto' ? ' · cripto' : ''} · conta em ${esc(cur)}${stmt.period ? ` · ${esc(stmt.period.from)} a ${esc(stmt.period.to)}` : ''}</div>
     <div class="imp-list">${rows.join('') || row('✓', 'Nada de novo neste extrato.')}</div>
     ${stale ? `<div class="imp-err warn">As posições abertas do ficheiro são as de <b>${esc(stmt.snapshot)}</b>. Se compraste ou vendeste depois disso, exporta de novo até hoje.</div>` : ''}
     ${hasManual ? `<div class="field" style="margin-top:14px"><label>Já tens ${plural(manual.lots + manual.sales, 'entrada', 'entradas')} da ${esc(stmt.broker)} registada${manual.lots + manual.sales === 1 ? '' : 's'} à mão</label>
@@ -120,17 +134,18 @@ function preview(stmt, replace = true) {
         <label class="imp-opt"><input type="radio" name="iMode" value="replace"${replace ? ' checked' : ''}><span><b>Substituir pelo extrato</b> (recomendado)<small>valores e datas exatos; mantém os teus alertas e classificações</small></span></label>
         <label class="imp-opt"><input type="radio" name="iMode" value="merge"${replace ? '' : ' checked'}><span><b>Juntar</b><small>pode duplicar o que já registaste</small></span></label>
       </div></div>` : ''}
-    <div class="row2" style="margin-top:16px"><button type="button" class="btn ghost" id="iBack" style="justify-content:center">Outro ficheiro</button>
+    <div class="row2" style="margin-top:16px"><button type="button" class="btn ghost" id="iBack" style="justify-content:center">${more ? 'Saltar este' : 'Outro ficheiro'}</button>
       <button type="button" class="btn pri" id="iDo" style="justify-content:center"${nothing ? ' disabled' : ''}>Importar</button></div>
     <p class="sd" style="margin-top:10px;font-size:12px;color:var(--muted-2)">Podes desfazer em ⚙ → Dados e segurança → Repor os dados de antes da importação.</p>`);
 
-  for (const r of document.querySelectorAll('input[name=iMode]')) r.onchange = () => preview(stmt, r.value === 'replace');
-  $('#iBack').onclick = () => modalImport();
+  for (const r of document.querySelectorAll('input[name=iMode]')) r.onchange = () => preview(list, i, r.value === 'replace');
+  $('#iBack').onclick = () => (more ? preview(list, i + 1) : modalImport());
   $('#iDo').onclick = () => {
     applyImport(plan);
     commit();
+    toast(`Extrato${list.length > 1 ? ` em ${cur}` : ''} importado${s.sales ? ` · ${plural(s.sales, 'venda', 'vendas')}` : ''}${s.openLots ? ` · ${plural(s.touched, 'posição', 'posições')}` : ''}${s.cfdOpen + s.cfdSales ? ` · ${plural(s.cfdOpen + s.cfdSales, 'CFD', 'CFDs')}` : ''}`);
+    if (more) { preview(list, i + 1); return; }
     closeModal();
-    toast(`Extrato importado${s.sales ? ` · ${plural(s.sales, 'venda', 'vendas')}` : ''}${s.openLots ? ` · ${plural(s.touched, 'posição', 'posições')}` : ''}${s.cfdOpen + s.cfdSales ? ` · ${plural(s.cfdOpen + s.cfdSales, 'CFD', 'CFDs')}` : ''}`);
     refresh({ force: true });
   };
 }
