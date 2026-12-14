@@ -183,7 +183,7 @@ async function openTicket(t0, step) {
 
 // o que uma operação muda; os preços e o histórico atualizam-se sozinhos e não contam
 const sig = () => JSON.stringify([state.positions, state.closed, state.cash, state.dividends]);
-const snapshot = () => JSON.stringify({ ...state, cache: undefined });
+export const snapshot = () => JSON.stringify({ ...state, cache: undefined });
 
 function restore(snap) {
   hydrate(JSON.parse(snap), { keepCache: true });
@@ -207,6 +207,12 @@ async function runOne(t, step, done) {
 let review = null, last = null;
 
 const undoable = snap => toastAction('Desfazer', () => { restore(snap); last = null; toast('Desfeito — ficou como estava antes'); });
+
+/** Lembra o estado antes de uma gravação feita a partir da IA, para "Desfazer" e «desfaz» no chat. */
+export function remember(snap) {
+  last = snap;
+  undoable(snap);
+}
 
 /** Desfaz a última operação gravada a partir da IA; devolve false se não houver nenhuma. */
 export function undoLast() {

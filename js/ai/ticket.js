@@ -7,8 +7,8 @@ import { todayISO } from '../format.js';
  * texto colado ou JSON; a app abre o formulário preenchido e nada se grava sem confirmação.
  */
 
-const fold = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
-const word = s => fold(s).replace(/[^a-z0-9]/g, '');
+export const fold = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+export const word = s => fold(s).replace(/[^a-z0-9]/g, '');
 
 const OPS = {
   abrir: 'abrir', abre: 'abrir', abertura: 'abrir', compra: 'abrir', comprar: 'abrir', entrada: 'abrir', buy: 'abrir', open: 'abrir',
@@ -57,9 +57,9 @@ export function toPlatform(s) {
   return 'Outra';
 }
 
-const toCur = s => { const c = String(s ?? '').trim().toUpperCase(); return /^[A-Z]{3}$/.test(c) ? c : undefined; };
+export const toCur = s => { const c = String(s ?? '').trim().toUpperCase(); return /^[A-Z]{3}$/.test(c) ? c : undefined; };
 const toLev = s => { const m = /(?:1\s*[:/]\s*)?(\d+(?:[.,]\d+)?)\s*$/.exec(String(s ?? '').trim()); const n = m ? toNum(m[1]) : NaN; return n >= 1 && n <= 1000 ? n : undefined; };
-const text = (s, max = 80) => {
+export const text = (s, max = 80) => {
   const t = [...String(s ?? '')].map(c => (c < ' ' || c === '<' || c === '>' ? ' ' : c)).join('').replace(/\s+/g, ' ').trim();
   return t ? t.slice(0, max) : undefined;
 };

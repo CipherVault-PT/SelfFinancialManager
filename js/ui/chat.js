@@ -2,10 +2,12 @@ import { CHAT_KEY } from '../store.js';
 import { sendChat } from '../ai/chat.js';
 import { portfolioDigest } from '../ai/digest.js';
 import { geminiKey, setGeminiKey, setGeminiModel, checkGeminiKey, cleanKey } from '../ai/gemini.js';
-import { esc } from '../format.js';
+import { esc, money } from '../format.js';
 import { md } from './md.js';
 import { $, toast, modalOpen } from './dom.js';
 import { openTickets, describe, opLabel, undoLast } from './ai-ops.js';
+import { openMoney } from './money-ops.js';
+import { MONEY_LABEL, describeMoney } from '../ai/money.js';
 import { modalAi, prepImage } from './ai.js';
 
 /*
@@ -83,12 +85,13 @@ function build() {
   p.ondragover = e => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); };
   p.ondrop = e => { const f = images(e.dataTransfer?.files); if (f.length) { e.preventDefault(); attach(f); } };
   p.onclick = e => {
-    const b = e.target.closest('[data-ask],[data-rev],[data-pick],[data-unthumb],[data-setup],[data-stop],[data-retry]');
+    const b = e.target.closest('[data-ask],[data-rev],[data-money],[data-pick],[data-unthumb],[data-setup],[data-stop],[data-retry]');
     if (!b) return;
     if (b.dataset.stop !== undefined) stopper?.abort();
     else if (b.dataset.retry !== undefined) { if (!busy && msgs.filter(m => !m.local).at(-1)?.role === 'user') { msgs.splice(+b.dataset.retry, 1); ask(); } }
     else if (b.dataset.ask) send(b.dataset.ask);
     else if (b.dataset.rev) openTickets(msgs[+b.dataset.rev]?.tickets ?? []);
+    else if (b.dataset.money) openMoney(msgs[+b.dataset.money]?.money ?? []);
     else if (b.dataset.pick !== undefined) $('#chatFile').click();
     else if (b.dataset.unthumb) { pending.splice(+b.dataset.unthumb, 1); thumbs(); }
     else if (b.dataset.setup === 'key') connect();
@@ -165,6 +168,7 @@ function thumbs() {
 
 const WELCOME = `Olá! Sou a **Aurora**. Posso:
 - **registar** compras, vendas e CFDs a partir de prints — 📎, Ctrl+V, arrastar, ou na galeria **Partilhar → Aurora**. Se a operação estiver em dois prints, manda os dois juntos;
+- guardar **dinheiro** nos fundos — depósitos, juros, levantamentos ou o saldo de um print (fundo de emergência, liquidez na corretora). Se o fundo não existir, crio-o;
 - responder sobre a **app** e sobre a tua **carteira**.
 
 Nada se grava sem confirmares, e depois de gravar dá para desfazer (escreve «desfaz»).`;
@@ -189,8 +193,12 @@ function bubble(m, i) {
     ? `<div class="chat-ops">${m.tickets.map(t => `<div><b>${opLabel(t)} · ${esc(t.nome || t.simbolo || 'ativo')}</b><small>${esc(describe(t))}</small></div>`).join('')}
         <button type="button" class="btn pri sm" data-rev="${i}">${m.tickets.length > 1 ? 'Rever e gravar' : 'Abrir o formulário'}</button></div>`
     : '';
+  const cash = m.money?.length
+    ? `<div class="chat-ops">${m.money.map(x => `<div><b>${MONEY_LABEL[x.tipo]} · ${money(x.valor, x.moeda)}</b><small>${esc(describeMoney(x))}</small></div>`).join('')}
+        <button type="button" class="btn pri sm" data-money="${i}">Rever e gravar</button></div>`
+    : '';
   const again = m.retry && i === msgs.length - 1 && !busy ? `<button type="button" class="btn ghost sm" data-retry="${i}">↻ Tentar outra vez</button>` : '';
-  return `<div class="msg ai${m.err ? ' err' : ''}">${md(m.text || '')}${ops}${again}</div>`;
+  return `<div class="msg ai${m.err ? ' err' : ''}">${md(m.text || '')}${ops}${cash}${again}</div>`;
 }
 
 function setupBubble() {
@@ -280,10 +288,14 @@ async function ask() {
       onRetry: s => { status = s; render(); },
       signal: stopper.signal,
     });
-    msgs.push({ role: 'model', text: r.text || (r.tickets.length ? 'Li isto do print — confirma no formulário:' : '…'), raw: r.raw, tickets: r.tickets });
+    const read = r.tickets.length || r.money.length;
+    msgs.push({ role: 'model', text: r.text || (read ? 'Li isto — confirma antes de gravar:' : '…'), raw: r.raw, tickets: r.tickets, money: r.money });
     done();
     render();
-    if (r.tickets.length && chatOpen()) openTickets(r.tickets);
+    if (chatOpen()) {
+      if (r.tickets.length) openTickets(r.tickets);
+      else if (r.money.length) openMoney(r.money);
+    }
   } catch (e) {
     done();
     msgs.push({ role: 'model', text: e?.cancelled ? 'Parei. Podes perguntar outra vez, ou de outra forma.' : e?.message || 'Não consegui falar com o Gemini.', local: true, err: !e?.cancelled, retry: true });
