@@ -24,4 +24,4 @@ Definições (⚙): Aspeto (fundo e cor), Moeda e câmbio (BCE; taxa de convers�
 
 Cotações: cripto pela CoinGecko (Binance de reserva); ações pelo Yahoo (atalho Cloudflare próprio ou intermediários públicos; Twelve Data de reserva); câmbio do BCE. Funciona offline com os últimos dados.
 
-IRS (Histórico → 📄 Relatório IRS): mais-valias por ano, uma linha por compra vendida (FIFO), em € com o câmbio do BCE da data; cripto detida ≥ 365 dias fica excluída; imposto estimado a 28%; dividendos com o imposto retido; exporta CSV. É uma ajuda, não substitui um contabilista.`;
+IRS (Histórico → 📄 Relatório IRS): mais-valias por ano (o ano em curso aparece sempre), uma linha por compra vendida (FIFO), em € com o câmbio do BCE da data; cripto detida ≥ 365 dias fica excluída; imposto estimado a 28%; dividendos com o imposto retido; exporta CSV. "Prejuízos de anos anteriores": indica-se o prejuízo por usar que se traz para o ano e a app mostra quanto ainda se pode realizar sem saldo tributável e o que passa para o ano seguinte. É uma ajuda, não substitui um contabilista.`;

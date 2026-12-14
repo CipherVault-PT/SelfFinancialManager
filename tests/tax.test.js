@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { state } from '../js/store.js';
 import { sellFIFO } from '../js/calc.js';
-import { taxLines, taxSummary, taxYears, defaultTaxYear, histRate, taxCSV, ensureFxHistory } from '../js/tax.js';
+import { taxLines, taxSummary, taxYears, defaultTaxYear, histRate, taxCSV, ensureFxHistory, carryFor, setCarry, carryPlan } from '../js/tax.js';
+import { portfolioDigest } from '../js/ai/digest.js';
 import { reset, lot, mockFetch } from './helpers.js';
 
 const close = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} ≉ ${b}`);
@@ -119,3 +120,36 @@ test('ganhos de zero com resíduo de vírgula flutuante não contam como ganho d
   state.closed = [sale({ currency: 'USD', lots: [lot(5, 1020, { date: '2025-02-03' })], proceeds: 1170, closedAt: '2025-09-15' })];
   assert.equal(taxSummary(taxLines(), 2025).shortTermGains, 0);
 });
+
+test('reporte de prejuízos: quanto ainda se pode realizar e o que passa para o ano seguinte', () => {
+  assert.deepEqual(carryPlan(300, 800), { net: 300, carry: 800, used: 300, taxable: 0, room: 500, left: 500, newLoss: 0 });
+  assert.deepEqual(carryPlan(1000, 800), { net: 1000, carry: 800, used: 800, taxable: 200, room: 0, left: 0, newLoss: 0 });
+  assert.deepEqual(carryPlan(-150, 800), { net: -150, carry: 800, used: 0, taxable: 0, room: 950, left: 800, newLoss: 150 });
+  assert.deepEqual(carryPlan(250, 0), { net: 250, carry: 0, used: 0, taxable: 250, room: 0, left: 0, newLoss: 0 });
+
+  const settings = { taxCarry: { 2025: 'x' } };
+  assert.equal(carryFor(2025, settings), 0, 'valores estranhos não contam');
+  setCarry(2026, '795.456', settings);
+  assert.equal(carryFor('2026', settings), 795.46);
+  setCarry(2026, 0, settings);
+  assert.equal(settings.taxCarry['2026'], undefined, 'zero apaga');
+});
+
+test('a Aurora recebe o saldo do IRS do ano e o reporte de prejuízos', () => {
+  reset();
+  const year = String(new Date().getFullYear()), today = `${year}-06-30`;
+  state.closed = [
+    { id: 's1', kind: 'stock', platform: 'XTB', currency: 'EUR', name: 'Empresa ZZ', symbol: 'ZZS', lots: [lot(2, 200, { date: `${year}-01-10` })], proceeds: 500, closedAt: `${year}-03-01` },
+    { id: 's2', kind: 'stock', platform: 'XTB', currency: 'EUR', name: 'Outra ZZ', symbol: 'ZZT', lots: [lot(1, 300, { date: `${year}-01-10` })], proceeds: 250, closedAt: `${year}-04-01` },
+  ];
+  let md = portfolioDigest({ cur: 'EUR', today }).replace(/[\u00a0\u202f]/g, ' ');
+  assert.ok(md.includes(`## IRS ${year}`), md);
+  assert.ok(md.includes('Ações, ETFs e CFDs: saldo +250,00 € (mais-valias 300,00 €, menos-valias 50,00 €, 2 linhas)'), md);
+  assert.ok(md.includes('Prejuízo de anos anteriores: não indicado'), md);
+  setCarry(year, 800);
+  md = portfolioDigest({ cur: 'EUR', today }).replace(/[\u00a0\u202f]/g, ' ');
+  assert.ok(md.includes('ainda pode realizar 550,00 € de mais-valias'), md);
+  assert.ok(md.includes(`passa para ${+year + 1}: 550,00 €`), md);
+  assert.ok(!/undefined|NaN|null/.test(md), md);
+});
+
