@@ -5,6 +5,7 @@ import { accountLabel } from '../cash.js';
 import { netOf } from '../dividends.js';
 import { money, price, pct, units, signed, todayISO } from '../format.js';
 import { dayWord } from '../markets.js';
+import { taxLines, taxSummary, carryFor, carryPlan, TAX_RATE, CARRY_YEARS } from '../tax.js';
 
 /*
  * Resumo da carteira em Markdown, para colar numa app de IA e fazer perguntas ("quanto ganhei este ano?").
@@ -62,6 +63,7 @@ export function portfolioDigest({ cur = disp(), today = todayISO() } = {}) {
     recent.map(({ p, m }) => [cell(p.closedAt), label(p), KIND[p.kind] ?? '', cell(p.platform), money(m.invD, cur), money(m.exD, cur), result(m.plD, cur, m.plp)]),
   ));
   out.push(...daysSection(cur, today));
+  out.push(...taxSection(today));
   return out.join('\n');
 }
 
@@ -111,4 +113,22 @@ function daysSection(cur, today) {
       `${h.d}${h.d === today ? ' (até agora)' : ''}`, `${sgn(e(h.pl), cur)}${h.t1 ? ` (${h.t1})` : ''}`, h.hi != null && h.t0 !== h.t1 ? hm(e(h.hi), h.hiT, cur) : '—',
       h.lo != null && h.t0 !== h.t1 ? hm(e(h.lo), h.loT, cur) : '—', real.has(h.d) ? sgn(real.get(h.d), cur) : '—', money(e(h.v), cur), cell(moves(h)) || '—'])),
   ];
+}
+
+/** As mais-valias do ano para o IRS e o reporte de prejuízos que o utilizador indicou. */
+function taxSection(today) {
+  const year = today.slice(0, 4), sum = taxSummary(taxLines(), year), { securities: sec, crypto, cryptoLong } = sum.groups;
+  const carry = carryFor(year), p = carryPlan(sec.net, carry), e = v => money(v, 'EUR'), next = +year + 1;
+  if (!sum.lines.length && !carry) return [];
+  const group = (name, g) => g.count && `- ${name}: saldo ${sgn(g.net, 'EUR')} (mais-valias ${e(g.gains)}, menos-valias ${e(g.losses)}, ${g.count} linhas)`;
+  return ['', `## IRS ${year} (vendas até hoje, FIFO, em EUR com o câmbio do BCE da data)`,
+    group('Ações, ETFs e CFDs', sec) || '- Ações, ETFs e CFDs: sem vendas',
+    group('Cripto detida < 365 dias', crypto), group('Cripto detida ≥ 365 dias (excluída de imposto)', cryptoLong),
+    carry
+      ? `- Prejuízo de anos anteriores ainda por usar (indicado pelo utilizador): ${e(carry)} · usado ${e(p.used)} · fica tributável ${e(p.taxable)} · ainda pode realizar ${e(p.room)} de mais-valias em ${year} sem saldo tributável · passa para ${next}: ${e(p.left)}${p.newLoss ? ` e ${e(p.newLoss)} do prejuízo de ${year} (só com englobamento em ${year})` : ''}`
+      : `- Prejuízo de anos anteriores: não indicado — o utilizador pode indicá-lo em Histórico → 📄 Relatório IRS${p.newLoss ? `. O saldo de ${year} é negativo (${e(p.newLoss)}): só passa para ${next} com englobamento em ${year}` : ''}`,
+    `- Sem reporte, imposto estimado a ${Math.round(TAX_RATE * 100)}% (tributação autónoma): ${e(sum.taxTotal)}`,
+    sum.approxFx && `- ${sum.approxFx} linhas ainda com o câmbio de hoje (abrir o Relatório IRS vai buscar o do BCE)`,
+    `Regras (não é aconselhamento fiscal): o saldo negativo só se reporta, por ${CARRY_YEARS} anos, se no IRS do ano do prejuízo houve opção pelo englobamento; para o usar num ano, em regra também é preciso englobar nesse ano (os ganhos são taxados à taxa do escalão, não a 28%). Recomenda simular no Portal das Finanças e confirmar com o relatório fiscal da corretora.`,
+  ].filter(Boolean);
 }

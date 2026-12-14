@@ -416,6 +416,11 @@ button.lnk{background:none;border:0;padding:0;font:inherit;float:none;color:var(
 .tc-rows{display:grid;grid-template-columns:1fr auto;gap:5px 10px;font-size:12.5px}
 .tc-rows span{color:var(--muted)}
 .tc-rows b{font-family:var(--mono);font-weight:500;text-align:right}
+.tcarry{margin-bottom:12px}
+.tcarry .tc-in{display:block;font-size:12.5px;color:var(--muted);margin:8px 0 6px}
+.tcarry .pqrow{margin-bottom:10px}
+.tcarry .tc-head{margin:10px 0 0;font-size:13.5px;line-height:1.45}
+.tcarry .tc-rows b.up{color:var(--up)}.tcarry .tc-rows b.down{color:var(--down)}
 .tcard .sd{margin-top:8px;font-size:11.5px;color:var(--muted-2)}
 .ttotal{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 14px;border-radius:12px;margin-bottom:12px;
   background:rgba(var(--accent-rgb),.08);border:1px solid rgba(var(--accent-rgb),.3);font-size:13.5px}

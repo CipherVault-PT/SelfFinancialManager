@@ -1,7 +1,7 @@
 import { PLATFORM_CLASS } from '../config.js';
-import { save } from '../store.js';
+import { save, commit } from '../store.js';
 import {
-  taxLines, taxYears, defaultTaxYear, taxSummary, ensureFxHistory, taxCSV, lineNotes, TAX_RATE,
+  taxLines, taxYears, defaultTaxYear, taxSummary, ensureFxHistory, taxCSV, lineNotes, TAX_RATE, carryFor, setCarry, carryPlan, CARRY_YEARS,
   dividendLines, dividendSummary, dividendCSV, dividendNotes,
 } from '../tax.js';
 import { HIGH_WITHHOLDING } from '../dividends.js';
@@ -13,7 +13,9 @@ const upDown = v => (v >= 0 ? 'up' : 'down');
 const header = `<div class="mh"><h3>Relatório IRS</h3><button type="button" class="x" data-action="modal-close" aria-label="Fechar">✕</button></div>`;
 
 export async function modalTax(year) {
-  const years = taxYears([...taxLines(), ...dividendLines()]);
+  const found = taxYears([...taxLines(), ...dividendLines()]);
+  // o ano em curso aparece sempre, para planear as vendas até ao fim do ano
+  const years = found.length ? [...new Set([String(new Date().getFullYear()), ...found])].sort().reverse() : found;
   if (!years.length) {
     openModal(`${header}<p class="mlead">Ainda não tens vendas nem dividendos registados. Quando venderes (no todo ou em parte) ou registares dividendos, o relatório aparece aqui por ano.</p>`);
     return;
@@ -43,6 +45,39 @@ function groupCard(title, g, { excluded = false, hint = '' } = {}) {
     ${hint ? `<div class="sd">${hint}</div>` : ''}
   </div>`;
 }
+
+/** Prejuízos de anos anteriores: o que ainda se pode realizar sem imposto e o que passa para o ano seguinte. */
+function carryCard(year, net) {
+  const carry = carryFor(year), p = carryPlan(net, carry), next = +year + 1, now = year === String(new Date().getFullYear());
+  const rows = [
+    [`Saldo de ${year} (ações, ETFs e CFDs)`, `<b class="${upDown(p.net)}">${signed(p.net, eur(p.net))}</b>`],
+    carry && ['Prejuízo trazido', `<b>${eur(carry)}</b>`],
+    carry && ['Prejuízo usado', `<b>${eur(p.used)}</b>`],
+    carry && ['Fica tributável', `<b>${eur(p.taxable)}</b>`],
+  ].filter(Boolean);
+  const head = !carry && p.net >= 0 ? ''
+    : p.room > 0
+      ? `${now ? 'Ainda podes realizar' : 'Podias ter realizado'} até <b class="up">${eur(p.room)}</b> de mais-valias em ${year} sem ficar com saldo tributável.`
+      : `O saldo passou o prejuízo trazido: ficam <b>${eur(p.taxable)}</b> tributáveis.`;
+  const pass = carry || p.newLoss
+    ? `Passa para ${next}: ${[p.left > 0 && `<b>${eur(p.left)}</b> do prejuízo trazido`, p.newLoss > 0 && `<b>${eur(p.newLoss)}</b> do prejuízo de ${year} (só se optares pelo englobamento no IRS de ${year})`].filter(Boolean).join(' e ') || 'nada'}.`
+    : '';
+  return `<div class="tcard tcarry">
+    <div class="k">Prejuízos de anos anteriores</div>
+    <label class="tc-in" for="tCarry">Prejuízo por usar que trazes para ${year}</label>
+    <div class="pqrow"><input class="inp mono" id="tCarry" inputmode="decimal" autocomplete="off" placeholder="0,00 €" value="${carry ? carry.toFixed(2).replace('.', ',') : ''}">
+      <button type="button" class="btn ghost" id="tCarrySave">Guardar</button></div>
+    <div class="tc-rows">${rows.map(([k, v]) => `<span>${k}</span>${v}`).join('')}</div>
+    ${head ? `<p class="tc-head">${head}</p>` : ''}${pass ? `<p class="sd">${pass}</p>` : ''}
+    <div class="sd">O saldo negativo que declaraste nos ${CARRY_YEARS} anos anteriores e ainda não usaste. Só pode ser reportado se, no IRS do ano do prejuízo, optaste pelo <b>englobamento</b> — confirma nessa declaração. Para o usar em ${year}, em regra também tens de optar pelo englobamento: os ganhos passam a ser taxados à tua taxa de IRS, não a ${Math.round(TAX_RATE * 100)}%. Simula as duas opções no Portal das Finanças.</div>
+  </div>`;
+}
+
+/** "1.234,56 €" ou "1234.56" → 1234.56. */
+const amount = raw => {
+  const t = String(raw ?? '').replace(/[^\d,.-]/g, '');
+  return +(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t) || 0;
+};
 
 function lineRow(l) {
   const notes = lineNotes(l);
@@ -122,6 +157,7 @@ function draw(year, years) {
         ${groupCard('Cripto ≥ 365 dias', cryptoLong, { excluded: true, hint: 'Excluída de tributação (regra em vigor desde 2023).' })}
         ${divCard(dv)}
       </div>
+      ${carryCard(year, securities.net)}
       ${taxTotal > 0 ? `<div class="ttotal"><span>Imposto estimado à taxa autónoma</span><b>${eur(taxTotal)}</b></div>` : ''}
       ${warnings.length ? `<ul class="twarn">${warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
       <div class="tinfo"><b>Onde declarar.</b> Ações e ETFs em corretoras estrangeiras vão normalmente no <b>Anexo J, quadro 9.2 A</b>, uma linha por cada compra vendida — é o que a lista abaixo mostra. Os dividendos de empresas estrangeiras vão normalmente no <b>Anexo J, quadro 8 A</b> (código E11), com o país da empresa e o imposto retido no estrangeiro. A cripto tem quadros próprios. Confirma o anexo, o código e o país no guia de IRS da tua corretora (XTB, Trade Republic e Revolut publicam um) ou com um contabilista, e compara com o relatório fiscal anual que a corretora te envia.</div>
@@ -134,6 +170,13 @@ function draw(year, years) {
     </div>`, { wide: true });
 
   segmented($('#tYear'), 'y', y => draw(y, years));
+  $('#tCarrySave').onclick = () => {
+    setCarry(year, amount($('#tCarry').value));
+    commit();
+    draw(year, years);
+    toast(carryFor(year) ? 'Prejuízo guardado' : 'Prejuízo removido');
+  };
+  $('#tCarry').onkeydown = e => { if (e.key === 'Enter') $('#tCarrySave').click(); };
   const csv = $('#tCsv'), divCsv = $('#tDivCsv');
   if (csv) csv.onclick = async () => {
     if (await saveFile(taxCSV(sum.lines), `aurora-irs-vendas-${year}.csv`, 'text/csv')) toast('CSV exportado');

@@ -95,6 +95,32 @@ export function taxSummary(lines, year) {
   };
 }
 
+/* ---------- reporte de prejuízos ---------- */
+
+export const CARRY_YEARS = 5;
+
+/** Prejuízo de anos anteriores, ainda por usar, que o utilizador indicou para o ano (o que declarou no IRS). */
+export function carryFor(year, settings = state.settings) {
+  const v = +settings?.taxCarry?.[String(year)];
+  return Number.isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : 0;
+}
+
+export function setCarry(year, amount, settings = state.settings) {
+  const v = Math.max(0, Math.round((+amount || 0) * 100) / 100);
+  const all = { ...settings.taxCarry };
+  if (v > 0) all[String(year)] = v; else delete all[String(year)];
+  settings.taxCarry = all;
+}
+
+/**
+ * O saldo do ano (ações, ETFs e CFDs) contra o prejuízo trazido: o que fica tributável, quanto ainda se pode
+ * realizar sem saldo tributável (`room`), o prejuízo antigo que sobra (`left`) e o prejuízo novo do ano (`newLoss`).
+ */
+export function carryPlan(net, carry) {
+  const used = Math.min(carry, Math.max(0, net));
+  return { net, carry, used, taxable: Math.max(0, net - carry), room: Math.max(0, carry - net), left: carry - used, newLoss: Math.max(0, -net) };
+}
+
 /** Vai buscar os câmbios históricos do BCE (Frankfurter) para vendas e dividendos fora do euro. */
 export async function ensureFxHistory(closed = state.closed, dividends = state.dividends ?? []) {
   const foreign = closed.filter(s => s.currency && s.currency !== 'EUR');
