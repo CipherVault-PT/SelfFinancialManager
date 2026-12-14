@@ -1,16 +1,17 @@
 import { FIELDS, RULES, normalize, parseTickets } from './ticket.js';
+import { MONEY_SCHEMA, MONEY_FIELDS, normalizeMoney } from './money.js';
 import { askGemini, geminiModel, LITE_MODEL, OP_SCHEMA } from './gemini.js';
 import { APP_GUIDE } from './guide.js';
 import { todayISO } from '../format.js';
 
 /*
- * Conversa com a Aurora (Gemini): perguntas sobre a app e a carteira, e registar operações a partir de prints.
+ * Conversa com a Aurora (Gemini): perguntas sobre a app e a carteira, e registar operações e dinheiro a partir de prints.
  * Cada mensagem: { role: 'user' | 'model', text, images?: [{ data, mime }], nImages?, raw? }.
  */
 
 export const CHAT_SCHEMA = {
   type: 'OBJECT',
-  properties: { texto: { type: 'STRING' }, operacoes: { type: 'ARRAY', items: OP_SCHEMA } },
+  properties: { texto: { type: 'STRING' }, operacoes: { type: 'ARRAY', items: OP_SCHEMA }, dinheiro: { type: 'ARRAY', items: MONEY_SCHEMA } },
   required: ['texto'],
 };
 
@@ -26,14 +27,20 @@ O que fazes:
    - Operações diferentes: uma entrada para cada. Um print com a abertura e outro com o fecho: duas.
    - Se faltar o essencial (ativo, quantidade ou preço), pergunta em "texto" e deixa "operacoes" vazio.
    - Se o utilizador só perguntar algo sobre um print, responde e deixa "operacoes" vazio.
-4. Sobre comprar ou vender: explicas, comparas e fazes contas, mas a decisão é do utilizador — não dês certezas sobre o mercado.
+4. Registas dinheiro nos fundos (Fundo / Cash): depósitos, levantamentos, juros ou o saldo de uma conta — fundo de emergência, poupança, dinheiro parado num banco ou o saldo livre numa corretora. Vem de prints (transferência, depósito, juros, ecrã com o saldo) ou do que o utilizador escrever ("pus 500 € no fundo de emergência"). Preenche "dinheiro", uma entrada por movimento; a app escolhe o fundo (ou cria-o, se não existir) e o utilizador confirma. Em "texto" diz numa frase o que leste.
+   - Comprar ou vender um ativo vai em "operacoes", nunca aqui. Juros que a corretora paga sobre o dinheiro livre (ex.: "Free funds interest" na XTB, "Juros" na Trade Republic) são juros.
+   - Se não perceberes se é um depósito novo ou só o saldo, usa saldo.
+5. Sobre comprar ou vender: explicas, comparas e fazes contas, mas a decisão é do utilizador — não dês certezas sobre o mercado.
 
 Campos de cada operação:
 ${FIELDS}
 
 ${RULES}
 
-Responde sempre com JSON: {"texto": "a resposta, em markdown simples (negrito, listas)", "operacoes": []}
+Campos de cada movimento de dinheiro:
+${MONEY_FIELDS}
+
+Responde sempre com JSON: {"texto": "a resposta, em markdown simples (negrito, listas)", "operacoes": [], "dinheiro": []}
 
 # GUIA DA APP
 ${APP_GUIDE}
@@ -54,7 +61,7 @@ export function chatContents(history) {
   let turns = 0;
   for (let i = groups.length - 1; i >= 0; i--) if (groups[i].role === 'user') groups[i].images = turns++ < IMG_TURNS;
   const partsOf = (m, withImages) => {
-    if (m.role !== 'user') return [{ text: m.raw || JSON.stringify({ texto: m.text ?? '', operacoes: [] }) }];
+    if (m.role !== 'user') return [{ text: m.raw || JSON.stringify({ texto: m.text ?? '', operacoes: [], dinheiro: [] }) }];
     const imgs = withImages ? m.images ?? [] : [];
     const gone = (m.nImages ?? m.images?.length ?? 0) - imgs.length;
     const text = [m.text?.trim() || (imgs.length ? '(só prints)' : '…'), gone > 0 && `[${gone} print(s) enviado(s) antes]`].filter(Boolean).join('\n');
@@ -71,7 +78,7 @@ export function chatBody(history, { today = todayISO(), digest = '', schema = tr
   };
 }
 
-/** Resposta do Gemini → { text, tickets, raw }. Aceita também texto solto ou links "#ia?…". */
+/** Resposta do Gemini → { text, tickets, money, raw }. Aceita também texto solto ou links "#ia?…". */
 export function parseChat(d, today = todayISO()) {
   const raw = (d?.candidates?.[0]?.content?.parts ?? []).filter(p => !p.thought).map(p => p.text ?? '').join('').trim();
   if (!raw) {
@@ -80,9 +87,13 @@ export function parseChat(d, today = todayISO()) {
   }
   let j = null;
   try { j = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { /* texto solto */ }
-  if (!j || typeof j !== 'object' || Array.isArray(j)) return { text: raw, tickets: parseTickets(raw, today), raw };
-  const list = Array.isArray(j.operacoes) ? j.operacoes : [];
-  return { text: String(j.texto ?? '').trim(), tickets: list.map(o => normalize(o, today)).filter(Boolean), raw };
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return { text: raw, tickets: parseTickets(raw, today), money: [], raw };
+  const list = k => (Array.isArray(j[k]) ? j[k] : []);
+  return {
+    text: String(j.texto ?? '').trim(), raw,
+    tickets: list('operacoes').map(o => normalize(o, today)).filter(Boolean),
+    money: list('dinheiro').map(o => normalizeMoney(o, today)).filter(Boolean),
+  };
 }
 
 /**
