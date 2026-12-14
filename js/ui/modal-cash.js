@@ -2,7 +2,7 @@ import { PLATFORMS, CURRENCIES } from '../config.js';
 import { state, commit, uid } from '../store.js';
 import { cashBal, cashBreak, cashEntries } from '../calc.js';
 import { conv } from '../fx.js';
-import { accountLabel, brokerLabel, transferTargets, transferCash, transferPeer, dropCashRefs } from '../cash.js';
+import { accountLabel, brokerLabel, brokerAccount, transferTargets, transferCash, transferPeer, dropCashRefs } from '../cash.js';
 import { esc, money, sym, num, inputNum, todayISO } from '../format.js';
 import { $, $$, toast, openModal, segmented, modalEl } from './dom.js';
 
@@ -56,12 +56,31 @@ export function modalCash() {
         <div class="field"><label for="kAmt">Valor inicial</label><input class="inp mono" id="kAmt" inputmode="decimal" autocomplete="off" placeholder="0,00"></div>
         <div class="field"><label for="kCur">Moeda</label><select class="inp" id="kCur">${opts(CURRENCIES)}</select></div></div>
       <div class="field"><label for="kPlat">Plataforma</label><select class="inp" id="kPlat">${opts([...PLATFORMS, 'Outra'])}</select></div>
+      <label class="imp-opt" id="kBrokerRow" style="margin-bottom:12px"><input type="checkbox" id="kBroker"><span><b>É o saldo por investir da corretora</b><small>o dinheiro livre na conta (ex.: XTB em dólares). As vendas que deixas na corretora somam aqui e as compras podem sair daqui.</small></span></label>
       <button type="button" class="btn pri wide" id="kDo">Criar fundo</button>`);
 
+    const brokerToggle = () => {
+      const plat = $('#kPlat').value, on = $('#kBroker').checked;
+      $('#kBrokerRow').hidden = !PLATFORMS.includes(plat);
+      $('#kLabel').disabled = on && PLATFORMS.includes(plat);
+      if ($('#kLabel').disabled) $('#kLabel').value = brokerLabel(plat);
+    };
+    $('#kPlat').onchange = brokerToggle;
+    $('#kBroker').onchange = () => { if (!$('#kBroker').checked) $('#kLabel').value = ''; brokerToggle(); };
+    brokerToggle();
+
     $('#kDo').onclick = () => {
-      const label = $('#kLabel').value.trim(), am = num($('#kAmt').value);
-      if (!label || !(am > 0)) return toast('Preenche etiqueta e valor', true);
-      state.cash.push({ id: uid(), label, currency: $('#kCur').value, platform: $('#kPlat').value, entries: [{ amount: am, kind: 'deposit', date: todayISO() }] });
+      const label = $('#kLabel').value.trim(), am = num($('#kAmt').value), cur = $('#kCur').value, plat = $('#kPlat').value;
+      const broker = $('#kBroker').checked && PLATFORMS.includes(plat);
+      if (!(am > 0) || (!broker && !label)) return toast(broker ? 'Mete o valor' : 'Preenche etiqueta e valor', true);
+      const entry = { amount: am, kind: 'deposit', date: todayISO() };
+      if (broker) {
+        const had = !!brokerAccount(plat, cur);
+        brokerAccount(plat, cur, true).entries.push(entry);
+        commit(); draw(); toast(had ? `Somado ao saldo por investir da ${plat}` : `Saldo por investir da ${plat} criado`);
+        return;
+      }
+      state.cash.push({ id: uid(), label, currency: cur, platform: plat, entries: [entry] });
       commit(); draw(); toast('Fundo criado');
     };
     for (const b of $$('[data-add]', modalEl())) b.onclick = () => modalCashEntry(b.dataset.add);
