@@ -152,7 +152,7 @@ function draw(year, years) {
     <div id="taxBody">
       <p class="mlead">Ajuda para preencher o IRS de <b>${year}</b>, com as vendas (método <b>FIFO</b>) e os dividendos que registaste. Os valores das vendas já incluem comissões e taxas de câmbio. <b>Não é aconselhamento fiscal.</b></p>
       <div class="tcards">
-        ${groupCard('Ações e ETFs', securities)}
+        ${groupCard(sum.lines.some(l => l.kind === 'cfd') ? 'Ações, ETFs e CFDs' : 'Ações e ETFs', securities)}
         ${groupCard('Cripto < 365 dias', crypto)}
         ${groupCard('Cripto ≥ 365 dias', cryptoLong, { excluded: true, hint: 'Excluída de tributação (regra em vigor desde 2023).' })}
         ${divCard(dv)}

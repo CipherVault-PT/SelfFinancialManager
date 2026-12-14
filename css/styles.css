@@ -489,6 +489,7 @@ button.lnk{background:none;border:0;padding:0;font:inherit;float:none;color:var(
 .imp-pick.busy{opacity:.6;pointer-events:none}
 .imp-meta{font-size:13px;color:var(--muted);margin-bottom:12px}
 .imp-meta b{color:var(--text)}
+.imp-n{display:inline-block;font-size:11px;padding:2px 8px;border-radius:999px;background:var(--surface-2);color:var(--muted);margin-right:4px}
 .imp-list{display:flex;flex-direction:column;gap:8px}
 .imp-row{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;line-height:1.45;background:var(--bg-2);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
 .imp-row small{display:block;color:var(--muted-2);font-size:12px;margin-top:2px}
