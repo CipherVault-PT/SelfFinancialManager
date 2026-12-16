@@ -188,3 +188,31 @@ test('IRS do ano em curso: mais-valias menos os prejuízos trazidos', () => {
   assert.equal(t.taxable, 0); close(t.left, 500, 1e-6);
   assert.equal(taxNow('2024').count, 0);
 });
+
+test('câmbio histórico: se a Frankfurter falhar, usa o endereço novo e depois o Yahoo', async () => {
+  reset();
+  const usd = sale({ currency: 'USD', lots: [lot(1, 10, { date: '2025-01-10' })], closedAt: '2026-03-10' });
+  state.closed = [usd];
+  state.cache.fxHist = {};
+  let calls = mockFetch([
+    ['frankfurter.app', new TypeError('network')],
+    ['frankfurter.dev', u => ({ rates: u.includes('2025-01-03..') ? { '2025-01-10': { USD: 1.03 } } : { '2026-03-10': { USD: 1.08 } } })],
+  ]);
+  assert.equal(await ensureFxHistory(), true);
+  assert.equal(calls.filter(u => u.includes('frankfurter.dev')).length, 2, 'dois anos: dois blocos');
+  assert.match(calls.find(u => u.includes('frankfurter.dev')), /\/v1\/2025-01-03\.\.2026-01-02\?base=EUR&symbols=USD/);
+  assert.equal(state.cache.fxHist['2026-03-10'].USD, 1.08);
+
+  state.cache.fxHist = {};
+  const t1 = Date.parse('2025-01-10T15:00:00Z') / 1000, t2 = Date.parse('2026-03-10T15:00:00Z') / 1000;
+  calls = mockFetch([['EURUSD', { chart: { result: [{ meta: { currency: 'USD' }, timestamp: [t1, t2], indicators: { quote: [{ close: [1.0301, 1.0799] }] } }] } }]]);
+  assert.equal(await ensureFxHistory(), true);
+  assert.ok(calls.some(u => u.includes('EURUSD')), 'sem o BCE vai ao Yahoo');
+  assert.equal(state.cache.fxHist['2025-01-10'].USD, 1.0301);
+  assert.equal(taxSummary(taxLines(), 2026).approxFx, 0);
+
+  state.cache.fxHist = {};
+  mockFetch([]);
+  await assert.rejects(ensureFxHistory(), /câmbio histórico/);
+  assert.equal(taxNow('2026').approx, true, 'sem câmbio: o cartão mostra ≈');
+});

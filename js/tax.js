@@ -2,6 +2,7 @@ import { state } from './store.js';
 import { closedM, qty } from './calc.js';
 import { histRate } from './fx.js';
 import { fetchJSON } from './net.js';
+import { fetchYahooSeries } from './quotes/stocks.js';
 import { todayISO } from './format.js';
 import { HIGH_WITHHOLDING } from './dividends.js';
 
@@ -110,8 +111,8 @@ export function carryPlan(net, carry) {
 
 /** O ano para o IRS (por omissão o em curso): mais-valias líquidas de ações, ETFs e CFDs, prejuízos trazidos e o que fica a tributar. */
 export function taxNow(year = String(new Date().getFullYear()), lines = taxLines()) {
-  const g = taxSummary(lines, year).groups.securities, p = carryPlan(g.net, carryFor(year));
-  return { year: String(year), count: g.count, ...p, tax: p.taxable * TAX_RATE };
+  const s = taxSummary(lines, year), g = s.groups.securities, p = carryPlan(g.net, carryFor(year));
+  return { year: String(year), count: g.count, ...p, tax: p.taxable * TAX_RATE, approx: s.approxFx > 0 };
 }
 
 let fetched = '';
@@ -122,6 +123,34 @@ export function ensureSaleFx(closed = state.closed, dividends = state.dividends 
   if (!key || key === fetched) return Promise.resolve(false);
   fetched = key;
   return ensureFxHistory(closed, dividends).catch(e => { fetched = ''; throw e; });
+}
+
+/** Câmbios diários do BCE pela Frankfurter (o endereço novo de reserva), em blocos de até um ano. */
+async function ecbSeries(from, to, curs) {
+  const out = {};
+  for (let a = from; a <= to; a = shiftDate(a, 365)) {
+    const b = [shiftDate(a, 364), to].sort()[0];
+    let rates = null;
+    for (const url of [
+      `https://api.frankfurter.app/${a}..${b}?from=EUR&to=${curs.join(',')}`,
+      `https://api.frankfurter.dev/v1/${a}..${b}?base=EUR&symbols=${curs.join(',')}`,
+    ]) {
+      try { rates = (await fetchJSON(url, { timeout: 12_000 }))?.rates; } catch { rates = null; }
+      if (rates && Object.keys(rates).length) break;
+    }
+    if (!rates || !Object.keys(rates).length) return null;
+    Object.assign(out, rates);
+  }
+  return out;
+}
+
+/** Reserva sem o BCE: o fecho diário do câmbio no Yahoo (EURUSD=X…), pelos caminhos das cotações. */
+async function yahooSeries(from, curs) {
+  const out = {};
+  for (const c of curs) {
+    for (const [day, v] of (await fetchYahooSeries(`EUR${c}=X`, from).catch(() => null)) ?? []) (out[day] ??= {})[c] = v;
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 /** Vai buscar os câmbios históricos do BCE (Frankfurter) para vendas e dividendos fora do euro. */
@@ -139,9 +168,10 @@ export async function ensureFxHistory(closed = state.closed, dividends = state.d
     .filter(d => d && d <= today && curs.some(c => !histRate(d, c, hist).exact))
     .sort();
   if (!dates.length) return false;
-  const url = `https://api.frankfurter.app/${shiftDate(dates[0], -7)}..${dates.at(-1)}?from=EUR&to=${curs.join(',')}`;
-  const d = await fetchJSON(url, { timeout: 12_000 });
-  for (const [day, r] of Object.entries(d?.rates ?? {})) hist[day] = { ...hist[day], ...r };
+  const from = shiftDate(dates[0], -7);
+  const rates = (await ecbSeries(from, dates.at(-1), curs)) ?? (await yahooSeries(from, curs));
+  if (!rates) throw new Error('Não consegui o câmbio histórico');
+  for (const [day, r] of Object.entries(rates)) hist[day] = { ...hist[day], ...r };
   return true;
 }
 
