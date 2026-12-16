@@ -1,6 +1,6 @@
 import { NO_FX_FEE } from './config.js';
 import { state } from './store.js';
-import { conv, canConvert, fxFresh, disp } from './fx.js';
+import { conv, convAt, canConvert, fxFresh, disp } from './fx.js';
 import { dayMoveAt, sameDay } from './markets.js';
 
 const finiteOr = (v, d = null) => (Number.isFinite(v) ? v : d);
@@ -139,7 +139,10 @@ export function closedM(p, cur = disp()) {
   const u = qty(p), cost = pCost(p), exCur = p.exitCur || p.currency;
   const proceeds = p.proceeds != null ? p.proceeds : conv(u * (p.exitPrice || 0), exCur, p.currency);
   const pl = proceeds - cost, plp = cost > 0 ? (pl / cost) * 100 : 0;
-  return { u, exCur, proceeds, pl, plp, invD: conv(cost, p.currency, cur), exD: conv(proceeds, p.currency, cur), plD: conv(pl, p.currency, cur) };
+  // noutra moeda, como no IRS: cada compra ao câmbio do seu dia e a venda ao do dia da venda
+  const invD = (p.lots ?? []).reduce((s, l) => s + convAt(l.cost || 0, p.currency, cur, l.date || p.openedAt), 0);
+  const exD = convAt(proceeds, p.currency, cur, p.closedAt);
+  return { u, exCur, proceeds, pl, plp, invD, exD, plD: exD - invD };
 }
 
 export const cashEntries = c => c.entries ?? [];

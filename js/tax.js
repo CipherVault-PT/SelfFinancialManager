@@ -1,6 +1,6 @@
 import { state } from './store.js';
 import { closedM, qty } from './calc.js';
-import { rates } from './fx.js';
+import { histRate } from './fx.js';
 import { fetchJSON } from './net.js';
 import { todayISO } from './format.js';
 import { HIGH_WITHHOLDING } from './dividends.js';
@@ -13,20 +13,7 @@ export const LONG_TERM_DAYS = 365;
 const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY);
 const shiftDate = (d, n) => new Date(Date.parse(d) + n * DAY).toISOString().slice(0, 10);
 
-/**
- * Câmbio de referência do BCE (1 EUR = x cur) na data, ou no dia útil anterior mais próximo.
- * Sem histórico usa o câmbio atual e marca o valor como aproximado.
- */
-export function histRate(date, cur, hist = state.cache.fxHist || {}) {
-  if (cur === 'EUR') return { rate: 1, exact: true };
-  if (date) {
-    for (let i = 0; i <= 10; i++) {
-      const r = hist[shiftDate(date, -i)]?.[cur];
-      if (r > 0) return { rate: r, exact: i <= 4 };
-    }
-  }
-  return { rate: rates()[cur], exact: false };
-}
+export { histRate };
 
 /**
  * Uma linha por cada compra vendida (FIFO), com valores em EUR:
@@ -119,6 +106,22 @@ export function setCarry(year, amount, settings = state.settings) {
 export function carryPlan(net, carry) {
   const used = Math.min(carry, Math.max(0, net));
   return { net, carry, used, taxable: Math.max(0, net - carry), room: Math.max(0, carry - net), left: carry - used, newLoss: Math.max(0, -net) };
+}
+
+/** O ano para o IRS (por omissão o em curso): mais-valias líquidas de ações, ETFs e CFDs, prejuízos trazidos e o que fica a tributar. */
+export function taxNow(year = String(new Date().getFullYear()), lines = taxLines()) {
+  const g = taxSummary(lines, year).groups.securities, p = carryPlan(g.net, carryFor(year));
+  return { year: String(year), count: g.count, ...p, tax: p.taxable * TAX_RATE };
+}
+
+let fetched = '';
+
+/** Câmbio das datas das vendas e dividendos fora do euro, para o realizado bater com o IRS (uma vez por conjunto). */
+export function ensureSaleFx(closed = state.closed, dividends = state.dividends ?? []) {
+  const key = [...closed, ...dividends].filter(s => s.currency && s.currency !== 'EUR').map(s => s.id).join();
+  if (!key || key === fetched) return Promise.resolve(false);
+  fetched = key;
+  return ensureFxHistory(closed, dividends).catch(e => { fetched = ''; throw e; });
 }
 
 /** Vai buscar os câmbios históricos do BCE (Frankfurter) para vendas e dividendos fora do euro. */

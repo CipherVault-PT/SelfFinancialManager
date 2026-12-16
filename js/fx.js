@@ -22,6 +22,28 @@ export function conv(amount, from, to = disp()) {
 
 export const fxRate = () => rates().USD;
 
+const DAY = 86_400_000;
+const before = (d, n) => new Date(Date.parse(d) - n * DAY).toISOString().slice(0, 10);
+
+/**
+ * Câmbio de referência do BCE (1 EUR = x cur) na data, ou no dia útil anterior mais próximo.
+ * Sem histórico usa o câmbio atual e marca o valor como aproximado.
+ */
+export function histRate(date, cur, hist = state.cache.fxHist || {}) {
+  if (cur === 'EUR') return { rate: 1, exact: true };
+  if (date) {
+    for (let i = 0; i <= 10; i++) {
+      const r = hist[before(date, i)]?.[cur];
+      if (r > 0) return { rate: r, exact: i <= 4 };
+    }
+  }
+  return { rate: rates()[cur], exact: false };
+}
+
+/** Converte com o câmbio de uma data (como no IRS); sem histórico, com o de hoje. */
+export const convAt = (amount, from, to, date) =>
+  (from === to ? amount : amount / histRate(date, from).rate * histRate(date, to).rate);
+
 /** O câmbio real (não o de reserva) foi obtido recentemente ou foi definido à mão. */
 export const fxFresh = () =>
   state.settings.fxManual > 0 || (state.cache.fxUpdated > 0 && Date.now() - state.cache.fxUpdated < REFRESH.fxFreshMs);

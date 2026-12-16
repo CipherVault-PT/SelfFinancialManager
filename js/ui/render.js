@@ -10,6 +10,7 @@ import { performance, benchmarkCompare, benchSeries, benchState, BENCHMARK, MIN_
 import { net } from '../quotes/index.js';
 import { backupDue, daysSinceBackup } from '../backup.js';
 import { saleCashLabel } from '../cash.js';
+import { taxNow } from '../tax.js';
 import { syncBadge } from './modal-sync.js';
 import { hicpSeries, inflationSince, realRate } from '../inflation.js';
 import { plansDue, validPlan, plansMonthly } from '../plans.js';
@@ -512,12 +513,21 @@ function viewHistory(a = agg()) {
   if (!sales && !divs) {
     return empty('Sem histórico ainda', 'Quando venderes (no todo ou em parte) ou receberes dividendos, aparecem aqui — o teu registo completo para o IRS.', 'Ver posições', 'go-positions');
   }
-  const d = disp(), ds = dividendStats(d);
+  const d = disp(), ds = dividendStats(d), irs = taxNow();
   const top = kpis([
+    (irs.count || irs.carry) && [`IRS ${irs.year} · a tributar`, money(irs.taxable, 'EUR'), irsNote(irs), 'multi', 'tax'],
     sales && ['Realizado (sempre)', money(a.realized, d), plural(a.closedN, 'venda', 'vendas'), upDown(a.realized)],
     divs && ['Dividendos', money(ds.total, d), `${money(ds.last12, d)} nos últimos 12 meses`],
   ].filter(Boolean));
   return `${top}${sales ? journalSection(ui.journalPeriod) + salesSection() : ''}${dividendSection(!sales)}`;
+}
+
+/** Como se chega ao valor a tributar: mais-valias do ano menos os prejuízos trazidos. */
+function irsNote(t) {
+  const e = v => money(v, 'EUR');
+  if (t.net < 0) return `menos-valias ${e(-t.net)}${t.carry ? ` · prejuízos ${e(t.carry)}` : ''}`;
+  if (!t.carry) return `mais-valias · ≈ ${e(t.tax)} de imposto`;
+  return t.taxable > 0 ? `mais-valias ${e(t.net)}<br>prejuízos −${e(t.carry)}` : `sobram ${e(t.left)} de prejuízos`;
 }
 
 const dest = id => { const l = saleCashLabel(id); return l ? ` · → ${esc(l)}` : ''; };
@@ -537,7 +547,7 @@ function salesSection() {
   }).join('');
   const tot = state.closed.reduce((s, p) => s + closedM(p).plD, 0);
   return `<div class="sh"><h3>Vendas</h3><button class="btn ghost sm" data-action="tax">📄 Relatório IRS</button></div>
-    <div class="hint" style="margin:-6px 0 12px">total realizado: <b class="mono ${upDown(tot)}">${signed(tot, money(tot, d))}</b></div>
+    <div class="hint" style="margin:-6px 0 12px">total realizado desde sempre: <b class="mono ${upDown(tot)}">${signed(tot, money(tot, d))}</b></div>
     <div class="htbl"><div class="hscroll">
       <div class="hrow hh"><div>Ativo</div><div class="r">Unid.</div><div class="r">Custo → Recebido</div><div class="r">Resultado</div><div class="r">%</div><div></div></div>
       ${rows}
