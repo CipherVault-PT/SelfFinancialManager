@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { state } from '../js/store.js';
-import { sellFIFO } from '../js/calc.js';
-import { taxLines, taxSummary, taxYears, defaultTaxYear, histRate, taxCSV, ensureFxHistory, carryFor, setCarry, carryPlan } from '../js/tax.js';
+import { sellFIFO, closedM, agg } from '../js/calc.js';
+import { taxLines, taxSummary, taxYears, defaultTaxYear, histRate, taxCSV, ensureFxHistory, ensureSaleFx, carryFor, setCarry, carryPlan, taxNow } from '../js/tax.js';
 import { portfolioDigest } from '../js/ai/digest.js';
 import { reset, lot, mockFetch } from './helpers.js';
 
@@ -153,3 +153,38 @@ test('a Aurora recebe o saldo do IRS do ano e o reporte de prejuízos', () => {
   assert.ok(!/undefined|NaN|null/.test(md), md);
 });
 
+
+test('realizado em euros com o câmbio de cada data: bate com o IRS', async () => {
+  reset();
+  state.cache.fxHist = { '2026-02-02': { USD: 1.25 }, '2026-09-01': { USD: 1.1 } };
+  const usd = sale({ id: 'u', currency: 'USD', lots: [lot(10, 1000, { date: '2026-02-02' })], proceeds: 1100, closedAt: '2026-09-01' });
+  state.closed = [usd, sale({ id: 'e', lots: [lot(10, 100, { date: '2026-01-10' })], proceeds: 150, closedAt: '2026-06-10' })];
+  const m = closedM(usd, 'EUR');
+  close(m.invD, 800); close(m.exD, 1000); close(m.plD, 200);
+  close(m.pl, 100, 1e-9);
+  close(agg('EUR').realized, 250);
+  close(agg('EUR').realized, taxSummary(taxLines(), 2026).groups.securities.net, 1e-9);
+  state.cache.fxHist = {};
+  close(closedM(usd, 'EUR').plD, 100 / 1.25, 1e-9);
+  close(closedM(usd, 'USD').plD, 100, 1e-9);
+
+  const calls = mockFetch([['frankfurter.app', { rates: { '2026-02-02': { USD: 1.25 }, '2026-09-01': { USD: 1.1 } } }]]);
+  assert.equal(await ensureSaleFx(), true);
+  assert.equal(await ensureSaleFx(), false, 'as mesmas vendas: não volta a pedir');
+  assert.equal(calls.length, 1);
+});
+
+test('IRS do ano em curso: mais-valias menos os prejuízos trazidos', () => {
+  reset();
+  state.closed = [sale({ lots: [lot(10, 1000, { date: '2026-01-10' })], proceeds: 2500, closedAt: '2026-06-10' })];
+  let t = taxNow('2026');
+  assert.equal(t.count, 1);
+  close(t.net, 1500, 1e-6); close(t.taxable, 1500, 1e-6); close(t.tax, 420, 1e-6);
+  setCarry('2026', 600);
+  t = taxNow('2026');
+  close(t.taxable, 900, 1e-6); close(t.tax, 252, 1e-6);
+  setCarry('2026', 2000);
+  t = taxNow('2026');
+  assert.equal(t.taxable, 0); close(t.left, 500, 1e-6);
+  assert.equal(taxNow('2024').count, 0);
+});

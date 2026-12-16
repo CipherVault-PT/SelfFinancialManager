@@ -6,7 +6,7 @@ Menu (por baixo do nome "Aurora"):
 - Dia a dia: a cada atualização das cotações a app guarda o dia — o "Hoje", o máximo e o mínimo com as horas e o que mais subiu e desceu. Só regista com a app aberta (no telemóvel não corre em segundo plano); a Aurora usa isto para responder sobre hoje e os últimos dias.
 - Posições: no topo Investido · Valor atual · Fundo/Cash. Botões "🤖 Print" (assistente) e "📄 Extrato" (importar). Cada cartão: ＋ Reforçar, Vender (ou Fechar posição num CFD), 📈 gráfico, 🔔 alertas de preço, 📓 diário (tese, alvo, stop), 💰 dividendos, 🔁 plano mensal, ✎ setor e país, 🗑 apagar (para corrigir erros), "Preço atual" quando não há cotação, ✏️ editar CFD. Tocar no cartão mostra as entradas (lotes).
 - Mercados: estado das bolsas (aberta, pré/pós-mercado, fechada) na hora local, 🕒 Horários, pré e pós-mercado dos EUA, futuros, e a lista "A seguir" (watchlist) com preço-alvo; "Comprar" abre a nova posição preenchida.
-- Histórico: vendas e fechos com o lucro realizado, ↶ anular uma venda, dividendos (＋ Registar), 📄 Relatório IRS, estatísticas do diário (taxa de acerto, ganho/perda médios, profit factor…).
+- Histórico: no topo, "IRS <ano> · a tributar" (mais-valias do ano menos os prejuízos de anos anteriores indicados no relatório; toca para abrir o relatório) e o realizado desde sempre; vendas e fechos com o lucro realizado (em euros, as vendas noutra moeda usam o câmbio do BCE do dia de cada compra e da venda, como no IRS), ↶ anular uma venda, dividendos (＋ Registar), 📄 Relatório IRS, estatísticas do diário (taxa de acerto, ganho/perda médios, profit factor…).
 - Topo: € / $ (moeda de visualização), ↻ atualizar cotações, ＋ nova posição, ⚙ definições.
 
 Registar:

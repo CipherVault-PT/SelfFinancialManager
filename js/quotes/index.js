@@ -8,6 +8,7 @@ import { fetchStockQuotes, fetchFutures, refreshExtended } from './stocks.js';
 import { ensureBenchmark, firstBuyDate } from '../performance.js';
 import { ensureInflation } from '../inflation.js';
 import { ensureLotFx } from '../fxeffect.js';
+import { ensureSaleFx } from '../tax.js';
 
 /** Estado das últimas atualizações (não é guardado). */
 export const net = { busy: 0, manual: false, fx: null, crypto: null, stocks: null, alerts: 0 };
@@ -35,6 +36,7 @@ export async function refresh({ crypto = true, stocks = true, force = false } = 
     if (stocks) {
       await fetchFutures().catch(() => 0);
       ensureLotFx().then(changed => changed && commit(), () => {});
+      ensureSaleFx().then(changed => changed && commit(), () => {});
     }
     recordHistory();
     const fired = [...checkAlerts(), ...checkWatch()];
