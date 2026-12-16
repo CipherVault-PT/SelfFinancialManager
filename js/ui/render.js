@@ -515,7 +515,7 @@ function viewHistory(a = agg()) {
   }
   const d = disp(), ds = dividendStats(d), irs = taxNow();
   const top = kpis([
-    (irs.count || irs.carry) && [`IRS ${irs.year} · a tributar`, money(irs.taxable, 'EUR'), irsNote(irs), 'multi', 'tax'],
+    (irs.count || irs.carry) && [`IRS ${irs.year} · a tributar`, `${irs.approx ? '≈ ' : ''}${money(irs.taxable, 'EUR')}`, irsNote(irs), 'multi', 'tax'],
     sales && ['Realizado (sempre)', money(a.realized, d), plural(a.closedN, 'venda', 'vendas'), upDown(a.realized)],
     divs && ['Dividendos', money(ds.total, d), `${money(ds.last12, d)} nos últimos 12 meses`],
   ].filter(Boolean));
