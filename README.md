@@ -33,6 +33,7 @@ App web estática (HTML + CSS + JavaScript, sem build) e instalável como app (P
 - **Bloqueio com PIN** (4 a 8 algarismos, guardado só como hash PBKDF2) e, onde o dispositivo o permite, **impressão digital / Face ID** (WebAuthn). Bloqueia ao abrir e ao voltar à app (logo, 1, 5 ou 15 min), espera progressiva depois de 5 erros e "Esqueci-me do PIN" (apaga os dados do dispositivo; depois repões um backup). É uma proteção contra quem pegue no telemóvel — não cifra os dados.
 - **Planos de poupança**: compra mensal de valor fixo numa posição (ex: 100 € de VWCE no dia 2). No dia, o Painel avisa para registar a compra — valor e preço pré-preenchidos, unidades estimadas e editáveis, pagamento com um saldo — ou saltar o mês. A app não compra nada sozinha.
 - **Meta**: objetivo de património, valor por mês e rentabilidade estimada (ou a tua TIR); progresso, data estimada para lá chegares, cenários a ±2% e a regra dos 4%.
+- **Calculadora de entrada e reforços** (🧮 no cartão da posição e na lista "A seguir"): quanto pôr num ativo com regras simples de investidor — máximo por ação de 5%, 10% ou 15% da carteira (ETF diversificado até sem limite; com alocação alvo, usa o alvo), contando o que já tens; entrada em 3 partes (40/30/30) com os reforços nos suportes do gráfico (médias de 50 e 200 dias, mínimo de 1 ano e mínimos locais; sem suportes, −10% e −20%); stop opcional que tira os reforços abaixo dele e limita a perda a 0,5–2% da carteira. O dinheiro é o saldo por investir das corretoras (o fundo de emergência fica de fora). Mostra unidades, novo preço médio, peso final, distância à média de 200 dias e RSI, e cria alertas nos reforços.
 - **Rebalancear**: alocação alvo por ativo (o mesmo ETF em várias corretoras conta junto) e quanto pôr em cada um no próximo investimento para te aproximares do alvo sem vender.
 - **Rentabilidade sem a inflação**: o ganho em poder de compra, descontando a inflação de Portugal (IHPC mensal do BCE).
 - **Sincronização entre dispositivos** cifrada de ponta a ponta, através do teu Worker da Cloudflare (ver abaixo).
@@ -105,6 +106,7 @@ js/
   plans.js              planos de poupança mensais
   goals.js              metas: projeção com juros compostos, regra dos 4%
   rebalance.js          alocação alvo e sugestão de onde investir
+  sizing.js             calculadora de entrada: tamanho da posição, reforços em suportes e risco no stop
   ai/                   assistente IA: ticket.js (operações lidas de um print: link "#ia?…", texto ou JSON; operações repetidas), money.js (dinheiro lido para o Fundo / Cash), gemini.js (pedido ao Gemini, com novas tentativas), chat.js (conversa), guide.js (o que a IA sabe da app), digest.js (resumo da carteira)
   import/               extratos: xlsx.js e csv.js (leitores), xtb.js (XTB), tr.js (Trade Republic), revolut.js (cripto da Revolut), apply.js (pré-visualizar e aplicar)
   tax.js                relatório IRS: mais-valias FIFO e dividendos (câmbio histórico, resumo anual, CSV)
@@ -115,7 +117,7 @@ js/
   data/stocks-world.js  restantes ações dos EUA e da Europa (gerado a partir das listas dos índices)
   data/classification.js setores, países e classificação das ações europeias e temáticas
   quotes/               cotações: crypto.js, stocks.js, chart.js (gráficos) e index.js (orquestração)
-  ui/                   render, modais, formulário de entradas, tema, fundo animado, conversa com a Aurora (chat.js, md.js) e operações e dinheiro lidos pela IA (ai-ops.js, money-ops.js)
+  ui/                   render, modais, formulário de entradas, tema, fundo animado, conversa com a Aurora (chat.js, md.js) e operações e dinheiro lidos pela IA (ai-ops.js, money-ops.js) e a calculadora de entrada (modal-sizing.js)
   pwa.js                instalação e service worker
   sync/                 sincronização: crypto.js (cifra) e engine.js (enviar, receber, conflitos)
 worker/                 Cloudflare Worker (cotações + cofre cifrado) + wrangler.jsonc para o botão "Deploy to Cloudflare"
@@ -132,4 +134,4 @@ Ideias faladas mas ainda por fazer (ou postas de parte) estão em [`IDEIAS.md`](
 npm test
 ```
 
-Os testes cobrem os cálculos (taxas, conversões, P/L, vendas FIFO, alertas, histórico), o relatório IRS, os dividendos, a rentabilidade (TIR e comparação com o índice), a importação de extratos (Excel gerado nos testes), o PIN do bloqueio, o destino do dinheiro das vendas e compras, as transferências, os planos de poupança, as metas, o rebalanceamento, a inflação, a sincronização (dois dispositivos contra o Worker com um cofre simulado), a distribuição (incluindo que todas as ações da base têm setor e país), os backups (incluindo os cifrados: palavra errada, ficheiro adulterado), o horário das bolsas (feriados, mudança de hora, pré/pós-mercado), a lista "A seguir", o diário de trades, a migração dos dados da versão anterior, os parsers das APIs com respostas simuladas, a base de ações e o Worker.
+Os testes cobrem os cálculos (taxas, conversões, P/L, vendas FIFO, alertas, histórico), o relatório IRS, os dividendos, a rentabilidade (TIR e comparação com o índice), a importação de extratos (Excel gerado nos testes), o PIN do bloqueio, o destino do dinheiro das vendas e compras, as transferências, os planos de poupança, as metas, o rebalanceamento, a calculadora de entrada e reforços, a inflação, a sincronização (dois dispositivos contra o Worker com um cofre simulado), a distribuição (incluindo que todas as ações da base têm setor e país), os backups (incluindo os cifrados: palavra errada, ficheiro adulterado), o horário das bolsas (feriados, mudança de hora, pré/pós-mercado), a lista "A seguir", o diário de trades, a migração dos dados da versão anterior, os parsers das APIs com respostas simuladas, a base de ações e o Worker.
