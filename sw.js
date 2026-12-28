@@ -1,5 +1,5 @@
 // Service worker: rede primeiro (para receber sempre a versão nova) e cache como reserva offline.
-const CACHE = 'aurora-v54';
+const CACHE = 'aurora-v55';
 const SHARE = 'aurora-share';
 const SHELL = [
   './',
@@ -53,6 +53,7 @@ const SHELL = [
   './js/quotes/chart.js',
   './js/quotes/cnbc.js',
   './js/rebalance.js',
+  './js/sizing.js',
   './js/stocks.js',
   './js/watchlist.js',
   './js/sync/crypto.js',
@@ -61,6 +62,7 @@ const SHELL = [
   './js/store.js',
   './js/ui/ai-ops.js',
   './js/ui/money-ops.js',
+  './js/ui/modal-sizing.js',
   './js/ui/ai.js',
   './js/ui/background.js',
   './js/ui/chat.js',

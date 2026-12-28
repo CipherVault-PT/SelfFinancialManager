@@ -24,6 +24,7 @@ import { modalClassify } from './ui/modal-classify.js';
 import { modalImport } from './ui/modal-import.js';
 import { modalBackup } from './ui/modal-backup.js';
 import { modalPlan, modalPlanRun, skipPlan, modalGoal, modalTargets } from './ui/modal-planning.js';
+import { modalSizing, modalWatchSizing } from './ui/modal-sizing.js';
 import { initPWA } from './pwa.js';
 import { initLock, isLocked } from './ui/lock-screen.js';
 import { initSync, sync } from './sync/engine.js';
@@ -101,6 +102,8 @@ const ACTIONS = {
   delete: deletePosition,
   'undo-sale': undoSale,
   plan: modalPlan,
+  size: modalSizing,
+  'watch-size': modalWatchSizing,
   'plan-run': modalPlanRun,
   'plan-skip': skipPlan,
   goal: () => modalGoal(),
